@@ -6,12 +6,18 @@
 <title>WasteLink · 固废供应链协同平台</title>
 <link rel="stylesheet" href="/css/base.css">
 <style>
-  header { max-width: 1120px; margin: 0 auto; padding: 22px 32px; display: flex; align-items: baseline; gap: 12px; }
+  body { min-height: 100vh; display: flex; flex-direction: column; }
+  header { width: 100%; max-width: 1180px; margin: 0 auto; padding: 22px 32px; display: flex; align-items: baseline; gap: 12px; position: relative; z-index: 1; }
   .logo { font-size: 19px; font-weight: 700; letter-spacing: -.02em; }
   .logo b { color: var(--accent-text); }
-  main { max-width: 1120px; margin: 0 auto; padding: 7vh 32px 64px; display: grid; grid-template-columns: 1fr 400px; gap: 72px; align-items: center; }
+
+  /* 首屏：城市森林插画铺在下半部分，登录卡片浮在上面 */
+  .stage { position: relative; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .scene { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 56%; min-height: 320px; object-fit: cover; object-position: center bottom; pointer-events: none; user-select: none; }
+  main { position: relative; flex: 1; width: 100%; max-width: 1180px; margin: 0 auto; padding: 4vh 32px 76px; display: grid; grid-template-columns: 1fr 400px; gap: 72px; align-items: end; }
+  .hero { align-self: start; padding-top: 4vh; }
   .hero h1 { font-size: 52px; line-height: 1.12; font-weight: 700; letter-spacing: -.03em; margin-bottom: 20px; }
-  .hero p { font-size: 19px; line-height: 1.6; color: var(--label-2); margin: 0 0 48px; max-width: 30em; }
+  .hero p { font-size: 19px; line-height: 1.6; color: var(--label-2); margin: 0 0 40px; max-width: 30em; }
 
   /* 标志性元素：四个环节连成一条线 */
   .chain { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); position: relative; max-width: 520px; }
@@ -22,21 +28,44 @@
   .chain b { display: block; font-size: 15px; font-weight: 600; }
   .chain small { display: block; margin-top: 2px; font-size: 12px; color: var(--label-2); }
 
-  .login { padding: 32px; border-radius: 18px; }
-  .login h2 { font-size: 24px; margin-bottom: 24px; }
-  .login input { min-height: 44px; font-size: 15px; padding: 10px 14px; }
+  /* 登录卡片：浮在插画上的半透明材质 */
+  .login {
+    padding: 32px; border-radius: 20px;
+    background: rgba(255, 255, 255, .74);
+    -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+    border: .5px solid rgba(255, 255, 255, .7);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 24px 60px -12px rgba(20, 70, 45, .28);
+  }
+  .login h2 { font-size: 24px; margin-bottom: 4px; }
+  .login .sub { margin: 0 0 22px; color: var(--label-2); font-size: 14px; }
+  .login input { min-height: 44px; font-size: 15px; padding: 10px 14px; background: rgba(255, 255, 255, .9); }
   .login .btn { width: 100%; min-height: 44px; font-size: 16px; margin-top: 6px; }
   .login .foot { margin: 20px 0 0; padding-top: 18px; border-top: .5px solid var(--separator); font-size: 13px; color: var(--label-2); }
-  footer { text-align: center; color: var(--label-2); font-size: 12px; padding: 24px; }
+  @media (prefers-color-scheme: dark) {
+    .login { background: rgba(28, 28, 30, .7); border-color: rgba(255, 255, 255, .1); box-shadow: 0 24px 60px -12px rgba(0, 0, 0, .7); }
+    .login input { background: rgba(44, 44, 46, .85); }
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .login { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--separator); }
+    .login input { background: var(--surface); }
+  }
+  footer { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 12px; padding: 14px; color: rgba(255, 255, 255, .82); }
+  @media (prefers-color-scheme: dark) { footer { color: var(--label-2); } }
+
   @media (max-width: 900px) {
-    main { grid-template-columns: 1fr; gap: 40px; padding-top: 24px; }
+    main { grid-template-columns: 1fr; gap: 32px; padding-top: 16px; padding-bottom: 140px; }
+    .hero { padding-top: 0; }
     .hero h1 { font-size: 36px; }
-    .hero p { font-size: 17px; margin-bottom: 32px; }
+    .hero p { font-size: 17px; margin-bottom: 28px; }
+    .chain small { font-size: 11px; white-space: nowrap; }
+    .scene { height: 340px; }
   }
 </style>
 </head>
 <body>
 <header><span class="logo">Waste<b>Link</b></span><span class="muted small">固废供应链协同平台</span></header>
+<div class="stage">
+<img class="scene" src="/img/city-forest.svg" alt="" aria-hidden="true">
 <main>
   <section class="hero">
     <h1>各方协同处置固废，<br>让城市更好。</h1>
@@ -50,6 +79,7 @@
   </section>
   <section class="card login" aria-labelledby="loginTitle">
     <h2 id="loginTitle">登录</h2>
+    <p class="sub">使用企业账号登录工作台</p>
     <form id="loginForm">
       <label><span>用户名</span><input name="username" autocomplete="username" required autofocus></label>
       <label><span>密码</span><input name="password" type="password" autocomplete="current-password" required></label>
@@ -59,6 +89,7 @@
   </section>
 </main>
 <footer>© WasteLink</footer>
+</div>
 <script src="/js/api.js"></script>
 <script>
   if (WL.token() && WL.account()) location.href = WL.landingFor(WL.account());
