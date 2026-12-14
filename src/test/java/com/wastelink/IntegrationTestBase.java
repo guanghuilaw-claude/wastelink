@@ -17,7 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import tools.jackson.databind.JsonNode;
@@ -115,7 +115,7 @@ public abstract class IntegrationTestBase {
         return exec(MockMvcRequestBuilders.put(url), token, body);
     }
 
-    protected Resp exec(MockHttpServletRequestBuilder req, String token, Object body) throws Exception {
+    protected Resp exec(AbstractMockHttpServletRequestBuilder<?> req, String token, Object body) throws Exception {
         if (token != null) {
             req.header("Authorization", "Bearer " + token);
         }
