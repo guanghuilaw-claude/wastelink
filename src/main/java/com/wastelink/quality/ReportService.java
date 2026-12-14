@@ -1,0 +1,178 @@
+package com.wastelink.quality;
+
+import com.wastelink.common.BizException;
+import com.wastelink.contract.Contract;
+import com.wastelink.contract.ContractRepository;
+import com.wastelink.weighbridge.WeighbridgeTicket;
+import com.wastelink.weighbridge.WeighbridgeTicketRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+
+@Service
+public class ReportService {
+    private final QualityReportRepository reports;
+    private final ContractRepository contracts;
+    private final WeighbridgeTicketRepository tickets;
+    private final ReportFileStorage storage;
+    private final JdbcTemplate jdbc;
+
+    public ReportService(QualityReportRepository reports, ContractRepository contracts,
+                         WeighbridgeTicketRepository tickets, ReportFileStorage storage, JdbcTemplate jdbc) {
+        this.reports = reports;
+        this.contracts = contracts;
+        this.tickets = tickets;
+        this.storage = storage;
+        this.jdbc = jdbc;
+    }
+
+    /**
+     * 上传检测报告（供货合同双方均可）。焚烧厂上传的直接视为已确认；对方上传的需焚烧厂确认。
+     */
+    @Transactional
+    public ReportDtos.ReportView upload(Long myTenantId, ReportDtos.ReportRequest req, MultipartFile file) {
+        Contract c = contracts.findById(req.contractId())
+                .filter(x -> x.getType() == Contract.Type.SUPPLY && x.isParty(myTenantId))
+                .orElseThrow(() -> BizException.notFound("供货合同"));
+        String no = req.reportNo().trim();
+        if (reports.existsByContractIdAndReportNo(c.getId(), no)) {
+            throw BizException.conflict("该合同下报告编号 " + no + " 已存在");
+        }
+        QualityReport r = new QualityReport();
+        r.setReportNo(no);
+        r.setContractId(c.getId());
+        r.setUploadedByTenantId(myTenantId);
+        r.setLabName(req.labName().trim());
+        r.setSampledOn(req.sampledOn());
+        r.setReportedOn(req.reportedOn());
+        r.setCalorificValue(req.calorificValue());
+        r.setMoisture(req.moisture());
+        r.setRemark(req.remark());
+        boolean byIncinerator = myTenantId.equals(c.getBuyerTenantId());
+        r.setStatus(byIncinerator ? QualityReport.Status.CONFIRMED : QualityReport.Status.PENDING);
+        r.setConfirmedAt(byIncinerator ? Instant.now() : null);
+        if (file != null && !file.isEmpty()) {
+            r.setFilePath(storage.save(file));
+            r.setFileName(file.getOriginalFilename());
+        }
+        reports.save(r);
+        if (req.ticketIds() != null && !req.ticketIds().isEmpty()) {
+            link(r, req.ticketIds());
+        }
+        return view(r);
+    }
+
+    /** 焚烧厂确认或退回 */
+    @Transactional
+    public ReportDtos.ReportView review(Long id, Long myTenantId, ReportDtos.ReviewRequest req) {
+        QualityReport r = loadVisible(id, myTenantId);
+        Contract c = contracts.findById(r.getContractId()).orElseThrow();
+        if (!myTenantId.equals(c.getBuyerTenantId())) {
+            throw BizException.forbidden("检测报告由焚烧厂确认");
+        }
+        if (!req.approve()) {
+            ensureNotUsed(r);
+        }
+        r.setStatus(req.approve() ? QualityReport.Status.CONFIRMED : QualityReport.Status.REJECTED);
+        r.setConfirmedAt(req.approve() ? Instant.now() : null);
+        if (req.remark() != null) {
+            r.setRemark(req.remark());
+        }
+        return view(r);
+    }
+
+    /** 增加关联的地磅单 */
+    @Transactional
+    public ReportDtos.ReportView linkTickets(Long id, Long myTenantId, Set<Long> ticketIds) {
+        QualityReport r = loadVisible(id, myTenantId);
+        link(r, ticketIds);
+        return view(r);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReportDtos.ReportView> listByContract(Long contractId, Long myTenantId) {
+        contracts.findById(contractId).filter(c -> c.isParty(myTenantId))
+                .orElseThrow(() -> BizException.notFound("合同"));
+        return reports.findByContractIdOrderByReportedOnDescIdDesc(contractId).stream().map(this::view).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ReportDtos.ReportView get(Long id, Long myTenantId) {
+        return view(loadVisible(id, myTenantId));
+    }
+
+    public record FileRef(Path path, String fileName) {
+    }
+
+    @Transactional(readOnly = true)
+    public FileRef file(Long id, Long myTenantId) {
+        QualityReport r = loadVisible(id, myTenantId);
+        if (r.getFilePath() == null) {
+            throw BizException.notFound("报告文件");
+        }
+        return new FileRef(storage.resolve(r.getFilePath()), r.getFileName());
+    }
+
+    private void link(QualityReport r, Set<Long> ticketIds) {
+        List<WeighbridgeTicket> ts = tickets.findAllById(ticketIds);
+        if (ts.size() != ticketIds.size()) {
+            throw BizException.notFound("部分地磅单");
+        }
+        for (WeighbridgeTicket t : ts) {
+            if (!t.getContractId().equals(r.getContractId())) {
+                throw BizException.badRequest("地磅单 " + t.getTicketNo() + " 不属于该报告的合同");
+            }
+            if (t.getQualityReportId() != null && !t.getQualityReportId().equals(r.getId())) {
+                Integer n = jdbc.queryForObject("SELECT count(*) FROM settlement_item WHERE ticket_id = ? AND active",
+                        Integer.class, t.getId());
+                if (n != null && n > 0) {
+                    throw BizException.badRequest("地磅单 " + t.getTicketNo() + " 已结算，不能更换检测报告");
+                }
+            }
+            t.setQualityReportId(r.getId());
+        }
+    }
+
+    /**
+     * 可见：供货合同双方；以及通过地磅单关联到收购合同的双方（供应端需要看到检测依据）。
+     */
+    private QualityReport loadVisible(Long id, Long myTenantId) {
+        QualityReport r = reports.findById(id).orElseThrow(() -> BizException.notFound("检测报告"));
+        Contract c = contracts.findById(r.getContractId()).orElseThrow();
+        if (c.isParty(myTenantId)) {
+            return r;
+        }
+        Integer n = jdbc.queryForObject("""
+                SELECT count(*) FROM weighbridge_ticket t JOIN contract sc ON sc.id = t.source_contract_id
+                WHERE t.quality_report_id = ? AND (sc.seller_tenant_id = ? OR sc.buyer_tenant_id = ?)
+                """, Integer.class, id, myTenantId, myTenantId);
+        if (n == null || n == 0) {
+            throw BizException.notFound("检测报告");
+        }
+        return r;
+    }
+
+    private void ensureNotUsed(QualityReport r) {
+        Integer n = jdbc.queryForObject("""
+                SELECT count(*) FROM settlement_item si JOIN weighbridge_ticket t ON t.id = si.ticket_id
+                WHERE t.quality_report_id = ? AND si.active
+                """, Integer.class, r.getId());
+        if (n != null && n > 0) {
+            throw BizException.badRequest("该报告已用于结算，不能退回；请先作废相关结算单");
+        }
+    }
+
+    private ReportDtos.ReportView view(QualityReport r) {
+        List<String> nos = tickets.findByQualityReportId(r.getId()).stream().map(WeighbridgeTicket::getTicketNo).toList();
+        return new ReportDtos.ReportView(r.getId(), r.getReportNo(), r.getContractId(), r.getUploadedByTenantId(),
+                r.getLabName(), r.getSampledOn(), r.getReportedOn(), r.getCalorificValue(), r.getMoisture(),
+                r.getFileName(), r.getFilePath() != null, r.getStatus(), r.getStatus().label(), r.getConfirmedAt(),
+                r.getRemark(), nos, r.getCreatedAt());
+    }
+}

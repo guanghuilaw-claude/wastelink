@@ -1,0 +1,112 @@
+package com.wastelink.report;
+
+import com.wastelink.common.ApiResponse;
+import com.wastelink.common.BizException;
+import com.wastelink.security.SecurityUtils;
+import com.wastelink.weighbridge.TicketService;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * 统计报表：按对方企业、月份、热值档位统计吨数和金额。
+ * 数据口径：未作废结算单的明细（含待确认），direction 区分本企业是卖方（应收）还是买方（应付）。
+ */
+@RestController
+@RequestMapping("/api/stats")
+public class StatsController {
+    private final JdbcTemplate jdbc;
+
+    public StatsController(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public enum GroupBy { COUNTERPARTY, MONTH, TIER }
+
+    public record Row(String key, String direction, long ticketCount, BigDecimal netWeight, BigDecimal settledWeight,
+                      BigDecimal amount) {
+    }
+
+    public record Overview(long ticketCount, BigDecimal netWeight, long unsettledTicketCount,
+                           BigDecimal receivable, BigDecimal payable, long pendingSettlements) {
+    }
+
+    /** 概览：期间内过磅量、未结算量、应收应付金额 */
+    @GetMapping("/overview")
+    public ApiResponse<Overview> overview(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        Long tid = SecurityUtils.tenantId();
+        Timestamp f = ts(from);
+        Timestamp t = ts(to.plusDays(1));
+        var tickets = jdbc.queryForMap("""
+                SELECT count(*) AS n, coalesce(sum(t.net_weight), 0) AS w,
+                       count(*) FILTER (WHERE NOT EXISTS (
+                           SELECT 1 FROM settlement_item si WHERE si.ticket_id = t.id AND si.contract_id = c.id AND si.active)) AS u
+                FROM weighbridge_ticket t
+                JOIN contract c ON c.id = t.contract_id OR c.id = t.source_contract_id
+                WHERE (c.seller_tenant_id = ? OR c.buyer_tenant_id = ?)
+                  AND t.weighed_at >= ? AND t.weighed_at < ?
+                """, tid, tid, f, t);
+        var money = jdbc.queryForMap("""
+                SELECT coalesce(sum(total_amount) FILTER (WHERE seller_tenant_id = ?), 0) AS recv,
+                       coalesce(sum(total_amount) FILTER (WHERE buyer_tenant_id = ?), 0) AS pay,
+                       count(*) FILTER (WHERE status = 'PENDING') AS pending
+                FROM settlement
+                WHERE (seller_tenant_id = ? OR buyer_tenant_id = ?) AND status <> 'CANCELLED'
+                  AND period_start <= ? AND period_end >= ?
+                """, tid, tid, tid, tid, to, from);
+        return ApiResponse.ok(new Overview(((Number) tickets.get("n")).longValue(), (BigDecimal) tickets.get("w"),
+                ((Number) tickets.get("u")).longValue(), (BigDecimal) money.get("recv"), (BigDecimal) money.get("pay"),
+                ((Number) money.get("pending")).longValue()));
+    }
+
+    /** 分组统计。日期为过磅日期（北京时间），含起止两天。 */
+    @GetMapping("/settlement")
+    public ApiResponse<List<Row>> settlement(
+            @RequestParam GroupBy groupBy,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        if (to.isBefore(from)) {
+            throw BizException.badRequest("截止日期不能早于开始日期");
+        }
+        Long tid = SecurityUtils.tenantId();
+        String key = switch (groupBy) {
+            case COUNTERPARTY -> "ct.name";
+            case MONTH -> "to_char(t.weighed_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM')";
+            case TIER -> "si.tier_label";
+        };
+        String sql = """
+                SELECT %s AS k,
+                       CASE WHEN s.seller_tenant_id = ? THEN '应收' ELSE '应付' END AS dir,
+                       count(*) AS n, sum(si.net_weight) AS w,
+                       coalesce(sum(si.net_weight) FILTER (WHERE si.result = 'PRICED'), 0) AS sw,
+                       sum(si.amount) AS a
+                FROM settlement_item si
+                JOIN settlement s ON s.id = si.settlement_id
+                JOIN weighbridge_ticket t ON t.id = si.ticket_id
+                JOIN tenant ct ON ct.id = CASE WHEN s.seller_tenant_id = ? THEN s.buyer_tenant_id ELSE s.seller_tenant_id END
+                WHERE si.active AND s.status <> 'CANCELLED'
+                  AND (s.seller_tenant_id = ? OR s.buyer_tenant_id = ?)
+                  AND t.weighed_at >= ? AND t.weighed_at < ?
+                GROUP BY 1, 2
+                ORDER BY 1, 2
+                """.formatted(key);
+        List<Row> rows = jdbc.query(sql, (rs, i) -> new Row(rs.getString("k"), rs.getString("dir"), rs.getLong("n"),
+                        rs.getBigDecimal("w"), rs.getBigDecimal("sw"), rs.getBigDecimal("a")),
+                tid, tid, tid, tid, ts(from), ts(to.plusDays(1)));
+        return ApiResponse.ok(rows);
+    }
+
+    private static Timestamp ts(LocalDate d) {
+        return Timestamp.from(TicketService.toInstant(d.atStartOfDay()));
+    }
+}

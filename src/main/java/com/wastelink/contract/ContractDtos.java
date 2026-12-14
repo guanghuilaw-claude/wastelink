@@ -1,0 +1,68 @@
+package com.wastelink.contract;
+
+import com.wastelink.common.TenantType;
+import com.wastelink.pricing.PriceTier;
+import com.wastelink.pricing.PricingRules;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Set;
+
+public final class ContractDtos {
+    private ContractDtos() {
+    }
+
+    /**
+     * 新建合同。rules 不传时：供货合同带入平台默认价格模板；收购合同带入模板的档位结构和含水率规则，但单价留空由双方填写。
+     */
+    public record CreateRequest(
+            @NotNull(message = "请选择合同对方") Long counterpartyTenantId,
+            @NotBlank(message = "合同名称不能为空") @Size(max = 200) String name,
+            @NotBlank(message = "固废品类不能为空") @Size(max = 100) String wasteType,
+            @NotNull LocalDate startDate,
+            @NotNull LocalDate endDate,
+            @Valid PricingRules rules,
+            @Size(max = 1000) String remark) {
+    }
+
+    public record UpdateRequest(
+            @NotBlank @Size(max = 200) String name,
+            @NotBlank @Size(max = 100) String wasteType,
+            @NotNull LocalDate startDate,
+            @NotNull LocalDate endDate,
+            @NotNull @Valid PricingRules rules,
+            @Size(max = 1000) String remark) {
+    }
+
+    /** 设置本企业投入该合同的车辆和司机（只影响本企业自己的车辆、司机）。 */
+    public record FleetRequest(@NotNull Set<Long> vehicleIds, @NotNull Set<Long> driverIds) {
+    }
+
+    public record Party(Long tenantId, String name, TenantType type, String typeLabel, boolean confirmed) {
+    }
+
+    public record FleetItem(Long id, Long tenantId, String label) {
+    }
+
+    public record ContractView(Long id, String contractNo, String name, Contract.Type type, String typeLabel,
+                               String wasteType, LocalDate startDate, LocalDate endDate,
+                               Contract.Status status, String statusLabel, Party seller, Party buyer,
+                               String mySide, boolean awaitingMyConfirmation,
+                               List<PriceTier> tiers, BigDecimal moistureThreshold,
+                               BigDecimal moistureDeductionRate, BigDecimal moistureRejectThreshold,
+                               List<FleetItem> vehicles, List<FleetItem> drivers,
+                               String remark, Instant createdAt, Instant updatedAt) {
+    }
+
+    public record ContractSummary(Long id, String contractNo, String name, Contract.Type type, String typeLabel,
+                                  String wasteType, LocalDate startDate, LocalDate endDate, Contract.Status status,
+                                  String statusLabel, String sellerName, String buyerName,
+                                  boolean awaitingMyConfirmation) {
+    }
+}

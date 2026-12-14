@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://localhost:5432/wastelink_test}
+    username: ${DB_USERNAME:wastelink}
+    password: ${DB_PASSWORD:wastelink}
+  flyway:
+    clean-disabled: false
+
+wastelink:
+  admin:
+    username: admin
+    password: admin-test-pass
+  storage:
+    report-dir: ./target/test-reports

@@ -1,0 +1,377 @@
+package com.wastelink.flow;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wastelink.TestDbConfig;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
+/**
+ * 主业务流程：注册三方 → 签合同 → 车辆司机 → 地磅单 → 检测报告 → 结算 → 统计；以及租户隔离和权限。
+ * 需要本机 PostgreSQL（库 wastelink_test）。
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Import(TestDbConfig.class)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class BusinessFlowIT {
+    @Autowired
+    MockMvc mvc;
+    @Autowired
+    ObjectMapper om;
+
+    String supplier, chain, plant, admin, operator;
+    long supplierId, chainId, plantId;
+    long supplyContract, purchaseContract;
+    long t1, t2, t3;
+    long supplySettlement;
+
+    // ---------- helpers ----------
+
+    JsonNode call(MockHttpServletRequestBuilder req, String token, Object body, int expectStatus) throws Exception {
+        if (token != null) {
+            req.header("Authorization", "Bearer " + token);
+        }
+        if (body != null) {
+            req.contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsString(body));
+        }
+        var res = mvc.perform(req).andReturn().getResponse();
+        String text = res.getContentAsString(StandardCharsets.UTF_8);
+        assertThat(res.getStatus()).as("HTTP 状态，响应：" + text).isEqualTo(expectStatus);
+        return text.isEmpty() ? null : om.readTree(text);
+    }
+
+    JsonNode ok(MockHttpServletRequestBuilder req, String token, Object body) throws Exception {
+        return call(req, token, body, 200).get("data");
+    }
+
+    JsonNode register(String user, String company, String type, String code) throws Exception {
+        return ok(post("/api/auth/register"), null, Map.of(
+                "company", Map.of("name", company, "type", type, "creditCode", code),
+                "username", user, "password", "password123", "displayName", user + "负责人"));
+    }
+
+    // ---------- flow ----------
+
+    @Test
+    @Order(1)
+    void 注册三方企业并统一登录() throws Exception {
+        JsonNode s = register("supplier1", "某某造纸厂", "SUPPLIER", "91330000000000001A");
+        supplier = s.get("token").asText();
+        supplierId = s.at("/account/tenantId").asLong();
+        assertThat(s.at("/account/role").asText()).isEqualTo("OWNER");
+
+        JsonNode c = register("chain1", "某某供应链服务公司", "SUPPLY_CHAIN", "91330000000000002B");
+        chain = c.get("token").asText();
+        chainId = c.at("/account/tenantId").asLong();
+
+        JsonNode p = register("plant1", "某某垃圾焚烧发电厂", "INCINERATOR", "91330000000000003C");
+        plant = p.get("token").asText();
+        plantId = p.at("/account/tenantId").asLong();
+
+        // 统一登录入口
+        JsonNode login = ok(post("/api/auth/login"), null, Map.of("username", "plant1", "password", "password123"));
+        assertThat(login.at("/account/tenantTypeLabel").asText()).isEqualTo("垃圾焚烧厂");
+        call(post("/api/auth/login"), null, Map.of("username", "plant1", "password", "wrong-pass"), 401);
+
+        // 信用代码重复不能再注册
+        call(post("/api/auth/register"), null, Map.of(
+                "company", Map.of("name", "重复", "type", "SUPPLIER", "creditCode", "91330000000000001A"),
+                "username", "dup1", "password", "password123", "displayName", "x"), 409);
+
+        // 平台管理员走同一个登录入口
+        admin = ok(post("/api/auth/login"), null, Map.of("username", "admin", "password", "admin-test-pass"))
+                .get("token").asText();
+    }
+
+    @Test
+    @Order(2)
+    void 企业内账号_操作员不能签合同() throws Exception {
+        ok(post("/api/users"), chain, Map.of("username", "chain_op", "password", "password123",
+                "displayName", "调度员", "role", "OPERATOR"));
+        operator = ok(post("/api/auth/login"), null, Map.of("username", "chain_op", "password", "password123"))
+                .get("token").asText();
+        call(post("/api/contracts"), operator, Map.of("counterpartyTenantId", plantId, "name", "x",
+                "wasteType", "造纸污泥", "startDate", "2026-12-01", "endDate", "2027-12-31"), 403);
+        // 操作员不能管理账号
+        call(post("/api/users"), operator, Map.of("username", "x_op", "password", "password123",
+                "displayName", "x", "role", "OPERATOR"), 403);
+    }
+
+    @Test
+    @Order(3)
+    void 供货合同自动带入平台默认价格_双方确认后生效() throws Exception {
+        JsonNode c = ok(post("/api/contracts"), chain, Map.of("counterpartyTenantId", plantId,
+                "name", "2027 年度造纸污泥供货合同", "wasteType", "造纸污泥",
+                "startDate", "2026-12-01", "endDate", "2027-12-31"));
+        supplyContract = c.get("id").asLong();
+        assertThat(c.get("type").asText()).isEqualTo("SUPPLY");
+        assertThat(c.at("/seller/tenantId").asLong()).isEqualTo(chainId);
+        assertThat(c.get("tiers")).hasSize(6);
+        assertThat(c.at("/tiers/2/unitPrice").decimalValue()).isEqualByComparingTo("60");
+        assertThat(c.get("status").asText()).isEqualTo("PENDING");
+        assertThat(c.at("/seller/confirmed").asBoolean()).isTrue();
+        assertThat(c.at("/buyer/confirmed").asBoolean()).isFalse();
+
+        // 供应端看不到供应链公司与焚烧厂的合同
+        call(get("/api/contracts/" + supplyContract), supplier, null, 404);
+
+        // 未生效时焚烧厂不能录地磅单
+        call(post("/api/tickets"), plant, ticket("X-0", 20, 10, "2026-12-10T08:00:00"), 400);
+
+        JsonNode confirmed = ok(post("/api/contracts/" + supplyContract + "/confirm"), plant, null);
+        assertThat(confirmed.get("status").asText()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    @Order(4)
+    void 收购合同不带默认单价_由双方填写() throws Exception {
+        JsonNode blank = ok(post("/api/contracts"), chain, Map.of("counterpartyTenantId", supplierId,
+                "name", "污泥收购合同", "wasteType", "造纸污泥",
+                "startDate", "2026-12-01", "endDate", "2027-12-31"));
+        assertThat(blank.get("type").asText()).isEqualTo("PURCHASE");
+        assertThat(blank.at("/seller/tenantId").asLong()).isEqualTo(supplierId);
+        assertThat(blank.at("/tiers/2/unitPrice").isNull()).isTrue();
+        purchaseContract = blank.get("id").asLong();
+
+        // 供应端修改价格后，供应链公司需要重新确认
+        var rules = Map.of("tiers", new Object[]{
+                        Map.of("minCalorific", 0, "maxCalorific", 2200, "rejected", true),
+                        Map.of("minCalorific", 2200, "unitPrice", 20, "rejected", false)},
+                "moistureThreshold", 46, "moistureDeductionRate", 0.10, "moistureRejectThreshold", 60);
+        JsonNode edited = ok(put("/api/contracts/" + purchaseContract), supplier, Map.of(
+                "name", "污泥收购合同", "wasteType", "造纸污泥", "startDate", "2026-12-01",
+                "endDate", "2027-12-31", "rules", rules));
+        assertThat(edited.at("/seller/confirmed").asBoolean()).isTrue();
+        assertThat(edited.at("/buyer/confirmed").asBoolean()).isFalse();
+        assertThat(ok(post("/api/contracts/" + purchaseContract + "/confirm"), chain, null).get("status").asText())
+                .isEqualTo("ACTIVE");
+
+        // 焚烧厂与供应端不能直接签约
+        call(post("/api/contracts"), plant, Map.of("counterpartyTenantId", supplierId, "name", "x",
+                "wasteType", "x", "startDate", "2026-12-01", "endDate", "2027-12-31"), 400);
+    }
+
+    @Test
+    @Order(5)
+    void 车辆司机登记并归属合同() throws Exception {
+        long v = ok(post("/api/fleet/vehicles"), chain, Map.of("plateNo", "浙a 12345", "enabled", true))
+                .get("id").asLong();
+        long d = ok(post("/api/fleet/drivers"), chain, Map.of("name", "张师傅", "employmentType", "AFFILIATED",
+                "idCardNo", "330102199001011234", "enabled", true)).get("id").asLong();
+        JsonNode c = ok(put("/api/contracts/" + supplyContract + "/fleet"), chain,
+                Map.of("vehicleIds", new long[]{v}, "driverIds", new long[]{d}));
+        assertThat(c.at("/vehicles/0/label").asText()).isEqualTo("浙A12345");
+        assertThat(c.at("/drivers/0/label").asText()).isEqualTo("张师傅（挂靠）");
+        // 焚烧厂不能登记车辆
+        call(post("/api/fleet/vehicles"), plant, Map.of("plateNo", "浙B00000", "enabled", true), 403);
+    }
+
+    Map<String, Object> ticket(String no, double gross, double tare, String at) {
+        return Map.of("ticketNo", no, "contractId", supplyContract, "plateNo", "浙A12345", "driverName", "张师傅",
+                "grossWeight", gross, "tareWeight", tare, "weighedAt", at);
+    }
+
+    @Test
+    @Order(6)
+    void 焚烧厂录入和导入地磅单() throws Exception {
+        JsonNode t = ok(post("/api/tickets"), plant, ticket("BD-001", 30.5, 10.5, "2026-12-10T08:30:00"));
+        t1 = t.get("id").asLong();
+        assertThat(t.get("netWeight").decimalValue()).isEqualByComparingTo("20.000");
+        assertThat(t.get("vehicleId").isNull()).isFalse();
+        assertThat(t.get("driverId").isNull()).isFalse();
+
+        call(post("/api/tickets"), plant, ticket("BD-001", 30, 10, "2026-12-10T09:00:00"), 409);
+        call(post("/api/tickets"), plant, ticket("BD-BAD", 10, 20, "2026-12-10T09:00:00"), 400);
+        call(post("/api/tickets"), plant, ticket("BD-OLD", 30, 10, "2026-11-30T09:00:00"), 400);
+        call(post("/api/tickets"), chain, ticket("BD-X", 30, 10, "2026-12-10T09:00:00"), 403);
+
+        // CSV：有错误整批不导入
+        String bad = "磅单号,车牌号,司机,毛重,皮重,过磅时间,备注\nBD-002,浙A12345,张师傅,25,10,2026-12-11 10:00,\n"
+                + "BD-003,浙A12345,张师傅,abc,10,2026-12-11 11:00,\n";
+        JsonNode r = ok(multipart("/api/tickets/import").file(csv(bad)).param("contractId", "" + supplyContract),
+                plant, null);
+        assertThat(r.get("imported").asInt()).isZero();
+        assertThat(r.at("/errors/0/line").asInt()).isEqualTo(3);
+
+        String good = "磅单号,车牌号,司机,毛重,皮重,过磅时间,备注\nBD-002,浙A12345,张师傅,25,10,2026-12-11 10:00,\n"
+                + "BD-003,浙A12345,张师傅,22.5,10,2026/12/12 11:00,夜班\n";
+        r = ok(multipart("/api/tickets/import").file(csv(good)).param("contractId", "" + supplyContract), plant, null);
+        assertThat(r.get("imported").asInt()).isEqualTo(2);
+
+        JsonNode list = ok(get("/api/tickets").param("contractId", "" + supplyContract), chain, null);
+        assertThat(list.get("total").asInt()).isEqualTo(3);
+        for (JsonNode n : list.get("items")) {
+            switch (n.get("ticketNo").asText()) {
+                case "BD-002" -> t2 = n.get("id").asLong();
+                case "BD-003" -> t3 = n.get("id").asLong();
+                default -> { }
+            }
+        }
+        // 供应端暂时看不到（还没关联收购合同）
+        assertThat(ok(get("/api/tickets"), supplier, null).get("total").asInt()).isZero();
+    }
+
+    MockMultipartFile csv(String content) {
+        return new MockMultipartFile("file", "t.csv", "text/csv", content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    MockMultipartFile reportData(Map<String, Object> data) throws Exception {
+        return new MockMultipartFile("data", "", MediaType.APPLICATION_JSON_VALUE, om.writeValueAsBytes(data));
+    }
+
+    @Test
+    @Order(7)
+    void 第三方检测报告上传与确认() throws Exception {
+        // 焚烧厂上传：直接确认。热值 2500（分界值归高一档 60 元），含水率 47%（降 10%）
+        JsonNode r1 = ok(multipart("/api/quality-reports")
+                .file(reportData(Map.of("reportNo", "JC-001", "contractId", supplyContract, "labName", "某检测中心",
+                        "reportedOn", "2026-12-11", "calorificValue", 2500, "moisture", 47,
+                        "ticketIds", new long[]{t1})))
+                .file(new MockMultipartFile("file", "报告.pdf", "application/pdf", "%PDF-1.4".getBytes())), plant, null);
+        assertThat(r1.get("status").asText()).isEqualTo("CONFIRMED");
+        assertThat(r1.get("hasFile").asBoolean()).isTrue();
+        long r1Id = r1.get("id").asLong();
+        var file = mvc.perform(get("/api/quality-reports/" + r1Id + "/file").header("Authorization", "Bearer " + chain))
+                .andReturn().getResponse();
+        assertThat(file.getStatus()).isEqualTo(200);
+
+        // 供应链公司上传：待焚烧厂确认。热值正好 5000 → 双方议定档
+        JsonNode r2 = ok(multipart("/api/quality-reports")
+                .file(reportData(Map.of("reportNo", "JC-002", "contractId", supplyContract, "labName", "某检测中心",
+                        "reportedOn", "2026-12-12", "calorificValue", 5000, "moisture", 40,
+                        "ticketIds", new long[]{t2, t3}))), chain, null);
+        assertThat(r2.get("status").asText()).isEqualTo("PENDING");
+        long r2Id = r2.get("id").asLong();
+        call(post("/api/quality-reports/" + r2Id + "/review"), chain, Map.of("approve", true), 403);
+
+        // 未确认的报告不能用于结算：只结算 t1，t2/t3 被跳过
+        JsonNode s = ok(post("/api/settlements"), plant, Map.of("contractId", supplyContract,
+                "periodStart", "2026-12-01", "periodEnd", "2026-12-31"));
+        assertThat(s.get("items")).hasSize(1);
+        assertThat(s.get("skipped")).hasSize(2);
+        ok(post("/api/settlements/" + s.get("id").asLong() + "/cancel"), plant, null);
+
+        assertThat(ok(post("/api/quality-reports/" + r2Id + "/review"), plant, Map.of("approve", true))
+                .get("status").asText()).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    @Order(8)
+    void 生成结算单_议价_双方确认() throws Exception {
+        JsonNode s = ok(post("/api/settlements"), plant, Map.of("contractId", supplyContract,
+                "periodStart", "2026-12-01", "periodEnd", "2026-12-31"));
+        supplySettlement = s.get("id").asLong();
+        assertThat(s.get("items")).hasSize(3);
+        JsonNode i1 = find(s, "BD-001");
+        assertThat(i1.get("unitPrice").decimalValue()).isEqualByComparingTo("54.00");   // 60 × 90%
+        assertThat(i1.get("amount").decimalValue()).isEqualByComparingTo("1080.00");    // 54 × 20 吨
+        assertThat(find(s, "BD-002").get("result").asText()).isEqualTo("NEGOTIATION");
+        assertThat(s.get("negotiationCount").asInt()).isEqualTo(2);
+        assertThat(s.get("buyerConfirmed").asBoolean()).isFalse();
+
+        // 同一张磅单不能重复结算
+        call(post("/api/settlements"), chain, Map.of("contractId", supplyContract,
+                "periodStart", "2026-12-01", "periodEnd", "2026-12-31"), 400);
+        // 已结算的地磅单不能修改
+        call(put("/api/tickets/" + t1), plant, ticket("BD-001", 31, 10, "2026-12-10T08:30:00"), 400);
+
+        call(post("/api/settlements/" + supplySettlement + "/confirm"), plant, null, 400);
+        for (String no : new String[]{"BD-002", "BD-003"}) {
+            s = ok(put("/api/settlements/" + supplySettlement + "/items/" + find(s, no).get("id").asLong() + "/price"),
+                    chain, Map.of("basePrice", 100));
+        }
+        // 15 吨 × 100 + 12.5 吨 × 100 + 1080 = 3830
+        assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("3830.00");
+        assertThat(s.get("totalNetWeight").decimalValue()).isEqualByComparingTo("47.500");
+        assertThat(s.get("sellerConfirmed").asBoolean()).isTrue();
+        s = ok(post("/api/settlements/" + supplySettlement + "/confirm"), plant, null);
+        assertThat(s.get("status").asText()).isEqualTo("CONFIRMED");
+        call(post("/api/settlements/" + supplySettlement + "/cancel"), plant, null, 400);
+    }
+
+    JsonNode find(JsonNode settlement, String ticketNo) {
+        for (JsonNode i : settlement.get("items")) {
+            if (i.get("ticketNo").asText().equals(ticketNo)) {
+                return i;
+            }
+        }
+        throw new AssertionError("没有明细 " + ticketNo);
+    }
+
+    @Test
+    @Order(9)
+    void 关联收购合同后与供应端结算() throws Exception {
+        // 焚烧厂、供应端都不能关联
+        call(put("/api/tickets/" + t1 + "/source-contract"), plant, Map.of("sourceContractId", purchaseContract), 403);
+        ok(put("/api/tickets/" + t1 + "/source-contract"), chain, Map.of("sourceContractId", purchaseContract));
+
+        JsonNode list = ok(get("/api/tickets"), supplier, null);
+        assertThat(list.get("total").asInt()).isEqualTo(1);
+        // 供应端可以查看检测依据
+        ok(get("/api/quality-reports/" + list.at("/items/0/qualityReportId").asLong()), supplier, null);
+
+        JsonNode s = ok(post("/api/settlements"), supplier, Map.of("contractId", purchaseContract,
+                "periodStart", "2026-12-01", "periodEnd", "2026-12-31"));
+        // 收购价 20 元/吨，含水率 47% 降 10% → 18 × 20 吨 = 360
+        assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("360.00");
+        ok(post("/api/settlements/" + s.get("id").asLong() + "/confirm"), chain, null);
+
+        // 焚烧厂看不到收购结算单
+        call(get("/api/settlements/" + s.get("id").asLong()), plant, null, 404);
+    }
+
+    @Test
+    @Order(10)
+    void 统计报表() throws Exception {
+        JsonNode o = ok(get("/api/stats/overview").param("from", "2026-12-01").param("to", "2026-12-31"), chain, null);
+        assertThat(o.get("receivable").decimalValue()).isEqualByComparingTo("3830.00");
+        assertThat(o.get("payable").decimalValue()).isEqualByComparingTo("360.00");
+
+        JsonNode tiers = ok(get("/api/stats/settlement").param("groupBy", "TIER")
+                .param("from", "2026-12-01").param("to", "2026-12-31"), plant, null);
+        assertThat(tiers).hasSize(2);
+        JsonNode months = ok(get("/api/stats/settlement").param("groupBy", "MONTH")
+                .param("from", "2026-12-01").param("to", "2026-12-31"), plant, null);
+        assertThat(months.at("/0/key").asText()).isEqualTo("2026-12");
+        assertThat(months.at("/0/amount").decimalValue()).isEqualByComparingTo("3830.00");
+    }
+
+    @Test
+    @Order(11)
+    void 平台管理员_企业接口互不通用_停用企业后立即失效() throws Exception {
+        call(get("/api/admin/tenants"), chain, null, 403);
+        call(get("/api/contracts"), admin, null, 403);
+        JsonNode tpl = ok(get("/api/admin/price-template"), admin, null);
+        assertThat(tpl.get("tiers")).hasSize(6);
+
+        ok(post("/api/admin/tenants/" + supplierId + "/status"), admin, Map.of("status", "DISABLED"));
+        call(get("/api/contracts"), supplier, null, 401);
+        call(post("/api/auth/login"), null, Map.of("username", "supplier1", "password", "password123"), 401);
+        ok(post("/api/admin/tenants/" + supplierId + "/status"), admin, Map.of("status", "ACTIVE"));
+        ok(get("/api/contracts"), supplier, null);
+    }
+}
