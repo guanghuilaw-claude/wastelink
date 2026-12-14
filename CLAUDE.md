@@ -1,0 +1,25 @@
+# WasteLink 项目约定
+
+固废供应链多租户 SaaS。需求以《WasteLink 需求文档 v2.0》为准（claude.ai 上的 Claude Doc），开发计划在 `docs/开发计划.md`。
+
+## 运行与测试
+
+- 启动：`ADMIN_PASSWORD=... mvn spring-boot:run`（需要本机 PostgreSQL，库 `wastelink`）。
+- 单元测试：`mvn test`；含集成测试：`mvn verify`（库 `wastelink_test`，每次会被清空）。
+- 改了计价规则必须同步改 `PricingEngineTest`；改了业务流程要同步改 `BusinessFlowIT`。
+
+## 约定
+
+- 面向用户的文字一律中文：异常消息（`BizException`）、校验消息、页面文案。
+- 多租户隔离在服务层做：每个查询都要以当前企业 `SecurityUtils.tenantId()` 过滤；跨企业数据（合同、地磅单、报告、结算）以“本企业是合同一方”为可见条件，不可见时返回“不存在”（404），不要返回 403 暴露存在性。
+- 金额用 `BigDecimal`：单价、金额 2 位，重量（吨）3 位，`HALF_UP`。
+- 表结构只通过新增 Flyway 脚本修改（`V2__xxx.sql` …），不要改已发布的脚本。`ddl-auto` 为 `validate`。
+- 实体之间不用 JPA 关联（除合同档位、结算明细这类聚合内部），跨模块用 ID 引用。
+- 前端为原生 JS，无构建步骤；拼 HTML 时所有动态值必须经过 `WL.esc()`。
+- 时间：数据库存 UTC（timestamptz），业务日期按北京时间（`TicketService.ZONE`）。
+
+## 权限
+
+- 企业类型：供应端只能和供应链服务企业签收购合同；供应链服务企业和焚烧厂签供货合同；地磅单只有焚烧厂录入；车辆司机只有供应端、供应链服务企业录入。
+- 账号角色：负责人（全部，含账号管理、终止合同）、主管（签合同、确认合同和结算）、操作员（录入、查询）。
+- 平台管理员只能访问 `/api/admin/**`，不能调用企业接口。

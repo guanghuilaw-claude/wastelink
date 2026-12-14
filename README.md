@@ -1,0 +1,114 @@
+# WasteLink 固废供应链协同平台
+
+连接产废方（供应端）、收运方（供应链服务企业）和处置利用终端（垃圾焚烧厂）的多租户 SaaS。
+依据《WasteLink 需求文档 v2.0》开发，开发计划见 [docs/开发计划.md](docs/开发计划.md)。
+
+技术栈：Java 21 · Spring Boot 3.4 · PostgreSQL 16 · Flyway · 前端为静态页面（由 Spring Boot 直接提供）。
+
+## 已实现功能
+
+| 模块 | 说明 |
+| --- | --- |
+| 官网与登录 | 简洁首页 + 大登录框；所有角色统一登录入口；平台管理员入口不在官网展示 |
+| 企业注册 | 注册即创建企业（租户）并绑定唯一角色：供应端 / 供应链服务企业 / 垃圾焚烧厂；注册人为负责人 |
+| 企业内账号 | 负责人、主管、操作员三级；负责人管理账号 |
+| 合同 | 供应端 ↔ 供应链服务企业（收购合同）、供应链服务企业 ↔ 焚烧厂（供货合同）；供货合同自动带入平台默认价，收购合同由双方填价；修改方自动确认，对方确认后生效 |
+| 车辆司机 | 司机不设账号，由企业录入，区分雇佣 / 挂靠；可归属到合同 |
+| 地磅单 | 焚烧厂录入或 CSV 批量导入（UTF-8 / GBK 自动识别）；供应链服务企业把磅单关联到收购合同，用于和供应端结算 |
+| 检测报告 | 第三方检测报告上传（PDF/JPG/PNG）、关联地磅单；焚烧厂确认后用于结算 |
+| 结算 | 按合同和期间生成；热值分档、含水率扣减自动计价；“双方议定”档填写议定价；双方确认；待确认的可作废 |
+| 统计报表 | 本月概览；按对方企业 / 月份 / 热值档位汇总吨数和金额 |
+| 平台管理 | 企业列表、启用 / 停用企业（立即生效）、维护默认价格模板 |
+
+## 计价规则（需求文档第 6 节）
+
+- 重量以焚烧厂地磅单净重为准；低位热值和含水率以第三方检测报告为准。
+- 默认供货价：低于 2200 大卡拒收；2200–2500 为 50 元/吨；2500–3000 为 60；3000–4000 为 80；4000–5000 为 90；5000 及以上双方议定。
+- 分界值归高一档（2500 按 60 元，正好 5000 归“双方议定”）。
+- 含水率超过 46% 默认降价 10%（合同里可调）；超过 60% 拒收。
+- 单价、金额保留 2 位小数，四舍五入。
+
+规则实现在 `src/main/java/com/wastelink/pricing/PricingEngine.java`，测试见 `PricingEngineTest`。
+
+## 本地运行
+
+需要 JDK 21、Maven 3.9、PostgreSQL 16。
+
+```bash
+# 1. 建库
+sudo -u postgres psql -c "CREATE USER wastelink WITH PASSWORD 'wastelink';" \
+                      -c "CREATE DATABASE wastelink OWNER wastelink;"
+
+# 2. 启动（首次启动会自动建表，并用 ADMIN_PASSWORD 创建平台管理员 admin）
+ADMIN_PASSWORD='至少8位的密码' mvn spring-boot:run
+
+# 3. 打开 http://localhost:8080
+```
+
+## 部署（Docker）
+
+```bash
+cp .env.example .env      # 填写 DB_PASSWORD、JWT_SECRET、ADMIN_PASSWORD
+docker compose up -d --build
+```
+
+- 数据库数据在卷 `pgdata`，检测报告文件在卷 `appdata`，备份时两者都要备份。
+- 平台管理员创建后，可以把 `.env` 里的 `ADMIN_PASSWORD` 删掉。
+- 对外提供服务时请在前面加 HTTPS 反向代理（如 Nginx），只暴露 443。
+
+### 环境变量
+
+| 变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `DB_URL` | 数据库连接 | `jdbc:postgresql://localhost:5432/wastelink` |
+| `DB_USERNAME` / `DB_PASSWORD` | 数据库账号 | `wastelink` / `wastelink` |
+| `JWT_SECRET` | 登录令牌签名密钥，**生产环境必须设置**，至少 32 位 | 开发用默认值 |
+| `JWT_TTL_HOURS` | 登录有效期（小时） | 12 |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 首次启动时创建的平台管理员 | `admin` / 空（不创建） |
+| `REPORT_DIR` | 检测报告文件目录 | `./data/reports` |
+| `SERVER_PORT` | 端口 | 8080 |
+
+### 大客户私有部署
+
+同一套代码、同一个镜像，单独部署一份（独立数据库）即可。数据按企业行级隔离，私有部署时库里只有该客户和它的合作方。
+
+## 测试
+
+```bash
+mvn test        # 单元测试：计价引擎、CSV 编码识别
+mvn verify      # 另跑端到端集成测试，需要本机 PostgreSQL 的 wastelink_test 库
+```
+
+建测试库：`sudo -u postgres psql -c "CREATE DATABASE wastelink_test OWNER wastelink;"`。集成测试每次运行会清空该库。
+
+## 接口一览
+
+所有接口返回 `{ code, message, data }`，`code = 0` 为成功；除登录注册外都需要请求头 `Authorization: Bearer <token>`。
+
+| 路径 | 用途 |
+| --- | --- |
+| `POST /api/auth/register`、`/login`；`GET /me`；`POST /password` | 注册、登录、当前账号、改密码 |
+| `/api/users` | 企业内账号管理 |
+| `/api/tenants/me`、`/directory` | 本企业资料、企业名录（签合同选对方） |
+| `/api/contracts` | 合同：列表、新建、修改、`/confirm`、`/terminate`、`/fleet` |
+| `/api/fleet/vehicles`、`/drivers` | 车辆、司机 |
+| `/api/tickets` | 地磅单；`/import` CSV 导入；`/{id}/source-contract` 关联收购合同 |
+| `/api/quality-reports` | 检测报告：上传、`/review` 确认或退回、`/tickets` 关联磅单、`/file` 下载 |
+| `/api/settlements` | 结算：生成、`/items/{id}/price` 议定价、`/confirm`、`/cancel` |
+| `/api/pricing/default-template`、`/trial` | 查看默认价、试算 |
+| `/api/stats/overview`、`/settlement` | 统计 |
+| `/api/admin/**` | 平台管理（仅平台管理员） |
+
+## 项目结构
+
+```
+src/main/java/com/wastelink/
+  common/       统一返回、业务异常、编号生成、枚举
+  security/     JWT、当前用户、权限工具
+  tenant/ user/ admin/
+  pricing/      计价引擎、价格模板
+  contract/ fleet/ weighbridge/ quality/ settlement/ report/
+src/main/resources/
+  db/migration/ Flyway 迁移脚本
+  static/       官网、工作台（app.html）、平台管理（admin.html）
+```

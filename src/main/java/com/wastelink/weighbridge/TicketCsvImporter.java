@@ -8,8 +8,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
+import java.io.StringReader;
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -22,6 +26,7 @@ import java.util.Set;
 /**
  * 地磅单 CSV 导入。首行为表头：磅单号,车牌号,司机,毛重(吨),皮重(吨),过磅时间,备注
  * 过磅时间格式：yyyy-MM-dd HH:mm 或 yyyy-MM-dd HH:mm:ss。
+ * 编码自动识别：UTF-8（可带 BOM）或 GBK（Excel 默认另存的 CSV）。
  * 任意一行有错则整批不导入，返回全部错误行。
  */
 @Component
@@ -95,9 +100,21 @@ public class TicketCsvImporter {
         return new TicketDtos.ImportResult(ok.size(), List.of());
     }
 
+    static String decode(byte[] bytes) {
+        try {
+            String s = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes)).toString();
+            return s.startsWith("\uFEFF") ? s.substring(1) : s;
+        } catch (CharacterCodingException e) {
+            return new String(bytes, Charset.forName("GB18030"));
+        }
+    }
+
     private static List<String[]> read(InputStream in) throws IOException {
         List<String[]> rows = new ArrayList<>();
-        try (var r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+        try (var r = new BufferedReader(new StringReader(decode(in.readAllBytes())))) {
             String header = r.readLine();
             if (header == null) {
                 throw BizException.badRequest("文件为空");

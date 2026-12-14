@@ -1,0 +1,327 @@
+// 工作台各页面（续）
+(() => {
+  const { api, esc, money, ton, dt, formData, toast, today, monthStart } = WL;
+  const P = App.pages;
+  const bindRowLinks = root => root.querySelectorAll('tr[data-h]').forEach(tr => tr.onclick = () => App.go(tr.dataset.h));
+
+  // ================= 检测报告 =================
+  P.reports = async (main, r) => {
+    const supply = (await App.contractOptions({ type: 'SUPPLY' }));
+    const cid = r.query.get('contractId') || (supply[0] && supply[0].id);
+    if (!supply.length) {
+      main.innerHTML = `<div class="page-head"><h2>检测报告</h2></div><div class="card empty">${App.T === 'SUPPLIER'
+        ? '供应端可在地磅单页面查看已关联到收购合同的检测结果' : '还没有供货合同'}</div>`;
+      return;
+    }
+    const list = await api('GET', '/api/quality-reports?contractId=' + cid);
+    const contract = supply.find(c => String(c.id) === String(cid));
+    main.innerHTML = `
+      <div class="page-head"><h2>第三方检测报告</h2>${contract.status !== 'PENDING' ? '<button class="btn" id="up">上传检测报告</button>' : ''}</div>
+      <div class="filters"><select id="cid">${App.options(supply, 'id', c => c.contractNo + ' ' + c.name, cid)}</select></div>
+      <p class="muted small">低位热值和含水率以第三方检测报告为准。${App.isPlant ? '焚烧厂上传的报告直接生效；供应链服务企业上传的需焚烧厂确认。' : '上传后需焚烧厂确认才能用于结算。'}</p>
+      ${list.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>报告编号</th><th>检测机构</th><th>报告日期</th><th class="num">低位热值（大卡）</th><th class="num">含水率（%）</th><th>关联磅单</th><th>状态</th><th></th></tr></thead>
+        <tbody>${list.map(x => `<tr>
+          <td>${esc(x.reportNo)}</td><td>${esc(x.labName)}</td><td>${x.reportedOn}</td>
+          <td class="num">${esc(x.calorificValue)}</td><td class="num">${esc(x.moisture)}</td>
+          <td class="small">${x.ticketNos.map(esc).join('、') || '—'}</td>
+          <td>${App.statusTag(x.status, x.statusLabel)}</td>
+          <td>${x.hasFile ? `<button class="btn sm ghost" data-file="${x.id}">查看文件</button>` : ''}
+              <button class="btn sm ghost" data-link="${x.id}">关联磅单</button>
+              ${App.isPlant && x.status === 'PENDING' ? `<button class="btn sm" data-ok="${x.id}">确认</button><button class="btn sm danger" data-no="${x.id}">退回</button>` : ''}</td>
+        </tr>`).join('')}</tbody></table></div>` : '<div class="card empty">该合同还没有检测报告</div>'}`;
+    main.querySelector('#cid').onchange = e => App.go('#/reports?contractId=' + e.target.value);
+    const on = (sel, fn) => main.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b.dataset[Object.keys(b.dataset)[0]]));
+    on('[data-ok]', id => review(id, true));
+    on('[data-no]', id => review(id, false));
+    on('[data-file]', openFile);
+    on('[data-link]', id => linkDialog(cid, id));
+    const up = main.querySelector('#up');
+    if (up) up.onclick = () => uploadDialog(cid);
+  };
+
+  async function review(id, approve) {
+    const remark = approve ? null : window.prompt('退回原因');
+    if (!approve && remark === null) return;
+    await api('POST', `/api/quality-reports/${id}/review`, { approve, remark });
+    toast(approve ? '已确认' : '已退回'); App.route();
+  }
+
+  async function openFile(id) {
+    const res = await fetch(`/api/quality-reports/${id}/file`, { headers: { Authorization: 'Bearer ' + WL.token() } });
+    if (!res.ok) { toast('文件打开失败', true); return; }
+    window.open(URL.createObjectURL(await res.blob()), '_blank');
+  }
+
+  async function ticketsWithoutReport(contractId) {
+    const p = await api('GET', `/api/tickets?contractId=${contractId}&hasReport=false&size=200&from=${today(-90)}&to=${today()}`);
+    return p.items;
+  }
+
+  function ticketChecks(tickets) {
+    return tickets.length ? `<div style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:8px">
+      ${tickets.map(t => `<label style="margin:0 0 4px"><input type="checkbox" name="t" value="${t.id}" style="width:auto"> ${esc(t.ticketNo)} · ${esc(t.plateNo)} · ${ton(t.netWeight)} 吨 · ${dt(t.weighedAt)}</label>`).join('')}</div>`
+      : '<p class="muted">近 90 天没有未关联报告的地磅单</p>';
+  }
+  const pickedTickets = form => [...form.querySelectorAll('input[name=t]:checked')].map(i => +i.value);
+
+  async function uploadDialog(contractId) {
+    const tickets = await ticketsWithoutReport(contractId);
+    App.modal('上传第三方检测报告', `
+      <div class="grid">
+        <label><span>报告编号 *</span><input name="reportNo" required></label>
+        <label><span>检测机构 *</span><input name="labName" required></label>
+        <label><span>采样日期</span><input type="date" name="sampledOn"></label>
+        <label><span>报告日期 *</span><input type="date" name="reportedOn" required value="${today()}"></label>
+        <label><span>低位热值（大卡）*</span><input type="number" min="0" name="calorificValue" required></label>
+        <label><span>含水率（%）*</span><input type="number" min="0" max="100" step="0.01" name="moisture" required></label>
+      </div>
+      <label><span>报告文件（PDF/JPG/PNG）</span><input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png"></label>
+      <label><span>备注</span><input name="remark"></label>
+      <h3>对应的地磅单</h3>${ticketChecks(tickets)}`,
+      async form => {
+        const v = formData(form);
+        const data = { reportNo: v.reportNo, labName: v.labName, sampledOn: v.sampledOn || null, reportedOn: v.reportedOn,
+          calorificValue: +v.calorificValue, moisture: +v.moisture, remark: v.remark, contractId: +contractId,
+          ticketIds: pickedTickets(form) };
+        const fd = new FormData();
+        fd.append('data', new Blob([JSON.stringify(data)], { type: 'application/json' }));
+        if (form.file.files[0]) fd.append('file', form.file.files[0]);
+        await api('POST', '/api/quality-reports', fd);
+        toast('已上传'); App.route();
+      }, '上传');
+  }
+
+  async function linkDialog(contractId, reportId) {
+    const tickets = await ticketsWithoutReport(contractId);
+    App.modal('关联地磅单', ticketChecks(tickets), async form => {
+      await api('POST', `/api/quality-reports/${reportId}/tickets`, { ticketIds: pickedTickets(form) });
+      toast('已关联'); App.route();
+    });
+  }
+
+  // ================= 结算 =================
+  P.settlements = async (main, r) => {
+    if (r.id) return settlementDetail(main, r.id);
+    const status = r.query.get('status') || '';
+    const page = await api('GET', '/api/settlements?' + new URLSearchParams({ status, size: 100 }));
+    main.innerHTML = `
+      <div class="page-head"><h2>结算</h2>${App.isManager ? '<button class="btn" id="gen">生成结算单</button>' : ''}</div>
+      <div class="filters"><select id="st"><option value="">全部状态</option><option value="PENDING">待确认</option><option value="CONFIRMED">已确认</option><option value="CANCELLED">已作废</option></select></div>
+      ${page.items.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>结算单号</th><th>合同</th><th>卖方 → 买方</th><th>结算期间</th><th class="num">净重（吨）</th><th class="num">金额（元）</th><th>状态</th></tr></thead>
+        <tbody>${page.items.map(s => `<tr class="click" data-h="#/settlements/${s.id}">
+          <td>${esc(s.settlementNo)}</td><td>${esc(s.contractName)}</td><td>${esc(s.sellerName)} → ${esc(s.buyerName)}</td>
+          <td>${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${ton(s.totalNetWeight)}</td><td class="num">${money(s.totalAmount)}</td>
+          <td>${App.statusTag(s.status, s.statusLabel)} ${s.negotiationCount ? `<span class="tag warn">${s.negotiationCount} 条待议价</span>` : ''} ${s.awaitingMyConfirmation ? '<span class="tag warn">待我确认</span>' : ''}</td></tr>`).join('')}
+        </tbody></table></div>` : '<div class="card empty">还没有结算单</div>'}`;
+    main.querySelector('#st').value = status;
+    main.querySelector('#st').onchange = e => App.go('#/settlements?status=' + e.target.value);
+    bindRowLinks(main);
+    const gen = main.querySelector('#gen');
+    if (gen) gen.onclick = async () => {
+      const cs = (await App.contractOptions()).filter(c => c.status !== 'PENDING');
+      if (!cs.length) { toast('没有生效中的合同', true); return; }
+      App.modal('生成结算单', `
+        <label><span>合同 *</span><select name="contractId" required>${App.options(cs, 'id', c => c.contractNo + ' ' + c.name + '（' + c.sellerName + ' → ' + c.buyerName + '）')}</select></label>
+        <div class="grid"><label><span>开始日期 *</span><input type="date" name="periodStart" required value="${monthStart()}"></label>
+        <label><span>截止日期 *</span><input type="date" name="periodEnd" required value="${today()}"></label></div>
+        <label><span>备注</span><input name="remark"></label>
+        <p class="muted small">按过磅日期取期间内尚未结算的地磅单；没有已确认检测报告的磅单会被跳过。</p>`,
+        async form => {
+          const v = formData(form);
+          const s = await api('POST', '/api/settlements', { ...v, contractId: +v.contractId });
+          if (s.skipped.length) sessionStorage.setItem('wl_skipped_' + s.id, JSON.stringify(s.skipped));
+          toast('结算单已生成'); App.go('#/settlements/' + s.id);
+        }, '生成');
+    };
+  };
+
+  async function settlementDetail(main, id) {
+    const s = await api('GET', '/api/settlements/' + id);
+    const skipped = JSON.parse(sessionStorage.getItem('wl_skipped_' + id) || '[]');
+    sessionStorage.removeItem('wl_skipped_' + id);
+    const pending = s.status === 'PENDING' && App.isManager;
+    main.innerHTML = `
+      <div class="page-head"><h2>结算单 ${esc(s.settlementNo)}</h2><a href="#/settlements">返回列表</a></div>
+      ${skipped.length ? `<div class="card" style="border-color:var(--amber)"><b>${skipped.length} 张地磅单未纳入：</b>${skipped.map(k => esc(k.ticketNo) + '（' + esc(k.reason) + '）').join('、')}</div>` : ''}
+      <div class="card">
+        <div class="row between"><div>${App.statusTag(s.status, s.statusLabel)} <span class="muted">${esc(s.contractNo)} ${esc(s.contractName)}</span></div>
+          <div>${pending && s.awaitingMyConfirmation ? `<button class="btn" id="ok" ${s.negotiationCount ? 'disabled title="还有待议价明细"' : ''}>确认结算单</button>` : ''}
+               ${pending ? '<button class="btn danger" id="cancel">作废</button>' : ''}</div></div>
+        <div class="grid" style="margin-top:16px">
+          <div><span class="muted small">卖方</span><div>${esc(s.sellerName)} ${s.sellerConfirmed ? '<span class="tag ok">已确认</span>' : '<span class="tag warn">未确认</span>'}</div></div>
+          <div><span class="muted small">买方</span><div>${esc(s.buyerName)} ${s.buyerConfirmed ? '<span class="tag ok">已确认</span>' : '<span class="tag warn">未确认</span>'}</div></div>
+          <div><span class="muted small">结算期间</span><div>${s.periodStart} 至 ${s.periodEnd}</div></div>
+          <div><span class="muted small">过磅净重 / 计价吨数</span><div>${ton(s.totalNetWeight)} / ${ton(s.settledWeight)} 吨</div></div>
+          <div><span class="muted small">结算金额</span><div style="font-size:20px;font-weight:600">${money(s.totalAmount)} 元</div></div>
+        </div>
+        ${s.remark ? `<p class="muted">备注：${esc(s.remark)}</p>` : ''}
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>磅单号</th><th>车牌</th><th>过磅时间</th><th class="num">净重（吨）</th><th class="num">热值</th><th class="num">含水率</th><th>档位</th><th class="num">基准价</th><th class="num">扣减</th><th class="num">单价</th><th class="num">金额（元）</th><th>结果</th></tr></thead>
+        <tbody>${s.items.map(i => `<tr>
+          <td>${esc(i.ticketNo)}</td><td>${esc(i.plateNo)}</td><td>${dt(i.weighedAt)}</td><td class="num">${ton(i.netWeight)}</td>
+          <td class="num">${i.calorificValue}</td><td class="num">${i.moisture}%</td><td>${esc(i.tierLabel)}</td>
+          <td class="num">${money(i.basePrice)}</td><td class="num">${Number(i.deductionRate) ? (i.deductionRate * 100).toFixed(0) + '%' : ''}</td>
+          <td class="num">${money(i.unitPrice)}</td><td class="num"><b>${money(i.amount)}</b></td>
+          <td>${App.resultTag(i.result)} ${pending && (i.result === 'NEGOTIATION' || i.note === '议定价') ? `<button class="btn sm ghost" data-price="${i.id}">${i.result === 'NEGOTIATION' ? '填写议定价' : '改价'}</button>` : ''}
+              ${i.note && i.note !== '议定价' ? `<div class="muted small">${esc(i.note)}</div>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>`;
+    const q = sel => main.querySelector(sel);
+    if (q('#ok')) q('#ok').onclick = async () => { await api('POST', `/api/settlements/${id}/confirm`); toast('已确认'); App.route(); };
+    if (q('#cancel')) q('#cancel').onclick = () => App.confirmDo('作废后其中的地磅单可以重新结算，确定作废？', async () => {
+      await api('POST', `/api/settlements/${id}/cancel`); toast('已作废'); App.route();
+    });
+    main.querySelectorAll('[data-price]').forEach(b => b.onclick = () => App.modal('填写议定单价',
+      `<label><span>基准单价（元/吨），含水率扣减会自动计算</span><input type="number" step="0.01" min="0" name="basePrice" required></label>`,
+      async form => {
+        await api('PUT', `/api/settlements/${id}/items/${b.dataset.price}/price`, { basePrice: +form.basePrice.value });
+        toast('已更新，等待对方确认'); App.route();
+      }));
+  }
+
+  // ================= 车辆司机 =================
+  P.fleet = async main => {
+    const [vs, ds] = await Promise.all([api('GET', '/api/fleet/vehicles'), api('GET', '/api/fleet/drivers')]);
+    main.innerHTML = `
+      <div class="page-head"><h2>车辆司机</h2></div>
+      <div class="card"><div class="row between"><h3>车辆（${vs.length}）</h3><button class="btn sm" id="addV">新增车辆</button></div>
+        ${vs.length ? `<table><thead><tr><th>车牌号</th><th>车型</th><th class="num">核载（吨）</th><th>状态</th><th>备注</th><th></th></tr></thead><tbody>
+        ${vs.map(v => `<tr><td>${esc(v.plateNo)}</td><td>${esc(v.vehicleType)}</td><td class="num">${esc(v.loadCapacityTon)}</td>
+          <td>${v.enabled ? '<span class="tag ok">启用</span>' : '<span class="tag">停用</span>'}</td><td>${esc(v.remark)}</td>
+          <td><button class="btn sm ghost" data-v="${v.id}">修改</button></td></tr>`).join('')}</tbody></table>` : '<div class="muted">暂无车辆</div>'}
+      </div>
+      <div class="card"><div class="row between"><h3>司机（${ds.length}）</h3><button class="btn sm" id="addD">新增司机</button></div>
+        <p class="muted small">司机不需要平台账号，由本企业录入。</p>
+        ${ds.length ? `<table><thead><tr><th>姓名</th><th>关系</th><th>电话</th><th>身份证号</th><th>驾驶证号</th><th>状态</th><th></th></tr></thead><tbody>
+        ${ds.map(d => `<tr><td>${esc(d.name)}</td><td>${esc(d.employmentTypeLabel)}</td><td>${esc(d.phone)}</td><td>${esc(d.idCardNo)}</td><td>${esc(d.licenseNo)}</td>
+          <td>${d.enabled ? '<span class="tag ok">启用</span>' : '<span class="tag">停用</span>'}</td>
+          <td><button class="btn sm ghost" data-d="${d.id}">修改</button></td></tr>`).join('')}</tbody></table>` : '<div class="muted">暂无司机</div>'}
+      </div>`;
+    const vMap = Object.fromEntries(vs.map(v => [v.id, v]));
+    const dMap = Object.fromEntries(ds.map(d => [d.id, d]));
+    main.querySelector('#addV').onclick = () => vehicleDialog();
+    main.querySelector('#addD').onclick = () => driverDialog();
+    main.querySelectorAll('[data-v]').forEach(b => b.onclick = () => vehicleDialog(vMap[b.dataset.v]));
+    main.querySelectorAll('[data-d]').forEach(b => b.onclick = () => driverDialog(dMap[b.dataset.d]));
+  };
+
+  const enabledBox = on => `<label><input type="checkbox" name="enabled" ${on === false ? '' : 'checked'} style="width:auto"> 启用</label>`;
+
+  function vehicleDialog(v) {
+    App.modal(v ? '修改车辆' : '新增车辆', `<div class="grid">
+      <label><span>车牌号 *</span><input name="plateNo" required value="${esc(v ? v.plateNo : '')}"></label>
+      <label><span>车型</span><input name="vehicleType" value="${esc(v ? v.vehicleType : '')}"></label>
+      <label><span>核载（吨）</span><input type="number" step="0.01" min="0" name="loadCapacityTon" value="${v && v.loadCapacityTon != null ? v.loadCapacityTon : ''}"></label></div>
+      <label><span>备注</span><input name="remark" value="${esc(v ? v.remark : '')}"></label>${enabledBox(v && v.enabled)}`,
+      async form => {
+        const x = formData(form);
+        await api(v ? 'PUT' : 'POST', v ? '/api/fleet/vehicles/' + v.id : '/api/fleet/vehicles',
+          { ...x, loadCapacityTon: x.loadCapacityTon === '' ? null : +x.loadCapacityTon, enabled: form.enabled.checked });
+        toast('已保存'); App.route();
+      });
+  }
+
+  function driverDialog(d) {
+    App.modal(d ? '修改司机' : '新增司机', `<div class="grid">
+      <label><span>姓名 *</span><input name="name" required value="${esc(d ? d.name : '')}"></label>
+      <label><span>雇佣 / 挂靠 *</span><select name="employmentType"><option value="EMPLOYED">雇佣</option><option value="AFFILIATED" ${d && d.employmentType === 'AFFILIATED' ? 'selected' : ''}>挂靠</option></select></label>
+      <label><span>电话</span><input name="phone" value="${esc(d ? d.phone : '')}"></label>
+      <label><span>身份证号</span><input name="idCardNo" value="${esc(d ? d.idCardNo : '')}"></label>
+      <label><span>驾驶证号</span><input name="licenseNo" value="${esc(d ? d.licenseNo : '')}"></label></div>
+      <label><span>备注</span><input name="remark" value="${esc(d ? d.remark : '')}"></label>${enabledBox(d && d.enabled)}`,
+      async form => {
+        await api(d ? 'PUT' : 'POST', d ? '/api/fleet/drivers/' + d.id : '/api/fleet/drivers', { ...formData(form), enabled: form.enabled.checked });
+        toast('已保存'); App.route();
+      });
+  }
+
+  // ================= 统计报表 =================
+  P.stats = async (main, r) => {
+    const from = r.query.get('from') || monthStart();
+    const to = r.query.get('to') || today();
+    const groupBy = r.query.get('groupBy') || 'COUNTERPARTY';
+    const rows = await api('GET', '/api/stats/settlement?' + new URLSearchParams({ from, to, groupBy }));
+    const keyName = { COUNTERPARTY: '对方企业', MONTH: '月份', TIER: '热值档位' }[groupBy];
+    const sum = k => rows.reduce((s, x) => s + Number(x[k]), 0);
+    main.innerHTML = `
+      <div class="page-head"><h2>统计报表</h2></div>
+      <form class="filters" id="flt">
+        <select name="groupBy"><option value="COUNTERPARTY">按对方企业</option><option value="MONTH">按月份</option><option value="TIER">按热值档位</option></select>
+        <input type="date" name="from" value="${from}"><input type="date" name="to" value="${to}">
+        <button class="btn ghost">查询</button>
+      </form>
+      <p class="muted small">口径：未作废结算单中的明细（含待确认），按过磅日期统计。</p>
+      ${rows.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>${keyName}</th><th>方向</th><th class="num">车次</th><th class="num">净重（吨）</th><th class="num">计价吨数</th><th class="num">金额（元）</th></tr></thead>
+        <tbody>${rows.map(x => `<tr><td>${esc(x.key)}</td><td>${esc(x.direction)}</td><td class="num">${x.ticketCount}</td>
+          <td class="num">${ton(x.netWeight)}</td><td class="num">${ton(x.settledWeight)}</td><td class="num">${money(x.amount)}</td></tr>`).join('')}
+          <tr><td><b>合计</b></td><td></td><td class="num"><b>${sum('ticketCount')}</b></td><td class="num"><b>${ton(sum('netWeight'))}</b></td>
+          <td class="num"><b>${ton(sum('settledWeight'))}</b></td><td class="num"></td></tr>
+        </tbody></table></div>` : '<div class="card empty">该期间没有结算数据</div>'}`;
+    const f = main.querySelector('#flt');
+    f.groupBy.value = groupBy;
+    f.onsubmit = e => { e.preventDefault(); App.go('#/stats?' + new URLSearchParams(formData(f))); };
+  };
+
+  // ================= 账号管理 =================
+  P.users = async main => {
+    const users = await api('GET', '/api/users');
+    const roles = [['OWNER', '负责人'], ['SUPERVISOR', '主管'], ['OPERATOR', '操作员']];
+    main.innerHTML = `
+      <div class="page-head"><h2>账号管理</h2>${App.isOwner ? '<button class="btn" id="add">新增账号</button>' : ''}</div>
+      <p class="muted small">负责人：全部权限，管理账号、终止合同。主管：签合同、确认合同和结算单。操作员：日常录入和查询。</p>
+      <div class="table-wrap"><table><thead><tr><th>用户名</th><th>姓名</th><th>角色</th><th>手机</th><th>状态</th><th>最近登录</th><th></th></tr></thead><tbody>
+      ${users.map(u => `<tr><td>${esc(u.username)}</td><td>${esc(u.displayName)}</td><td>${esc(u.roleLabel)}</td><td>${esc(u.phone)}</td>
+        <td>${u.enabled ? '<span class="tag ok">启用</span>' : '<span class="tag">停用</span>'}</td><td>${dt(u.lastLoginAt)}</td>
+        <td>${App.isOwner ? `<button class="btn sm ghost" data-e="${u.id}">修改</button><button class="btn sm ghost" data-p="${u.id}">重置密码</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>`;
+    if (!App.isOwner) return;
+    const map = Object.fromEntries(users.map(u => [u.id, u]));
+    const roleSel = sel => `<select name="role">${roles.map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+    main.querySelector('#add').onclick = () => App.modal('新增账号', `<div class="grid">
+      <label><span>用户名 *</span><input name="username" required pattern="[A-Za-z0-9_]{3,50}"></label>
+      <label><span>姓名 *</span><input name="displayName" required></label>
+      <label><span>初始密码 *</span><input name="password" type="password" required minlength="8"></label>
+      <label><span>手机号</span><input name="phone"></label>
+      <label><span>角色 *</span>${roleSel('OPERATOR')}</label></div>`,
+      async form => { await api('POST', '/api/users', formData(form)); toast('已创建'); App.route(); });
+    main.querySelectorAll('[data-e]').forEach(b => b.onclick = () => {
+      const u = map[b.dataset.e];
+      App.modal('修改账号 ' + u.username, `<div class="grid">
+        <label><span>姓名 *</span><input name="displayName" required value="${esc(u.displayName)}"></label>
+        <label><span>手机号</span><input name="phone" value="${esc(u.phone)}"></label>
+        <label><span>角色</span>${roleSel(u.role)}</label></div>${enabledBox(u.enabled)}`,
+        async form => { await api('PUT', '/api/users/' + u.id, { ...formData(form), enabled: form.enabled.checked }); toast('已保存'); App.route(); });
+    });
+    main.querySelectorAll('[data-p]').forEach(b => b.onclick = () => App.modal('重置密码',
+      `<label><span>新密码（至少 8 位）</span><input name="password" type="password" required minlength="8"></label>`,
+      async form => { await api('POST', `/api/users/${b.dataset.p}/reset-password`, formData(form)); toast('密码已重置'); }));
+  };
+
+  // ================= 企业资料 =================
+  P.profile = async main => {
+    const t = await api('GET', '/api/tenants/me');
+    main.innerHTML = `
+      <div class="page-head"><h2>企业资料</h2></div>
+      <form class="card" id="f">
+        <div class="grid">
+          <label><span>企业名称</span><input name="name" required value="${esc(t.name)}" ${App.isOwner ? '' : 'disabled'}></label>
+          <label><span>企业角色</span><input disabled value="${esc(t.typeLabel)}"></label>
+          <label><span>统一社会信用代码</span><input disabled value="${esc(t.creditCode)}"></label>
+          <label><span>联系人</span><input name="contactName" value="${esc(t.contactName)}" ${App.isOwner ? '' : 'disabled'}></label>
+          <label><span>联系电话</span><input name="contactPhone" value="${esc(t.contactPhone)}" ${App.isOwner ? '' : 'disabled'}></label>
+        </div>
+        <label><span>地址</span><input name="address" value="${esc(t.address)}" ${App.isOwner ? '' : 'disabled'}></label>
+        ${App.isOwner ? '<button class="btn">保存</button>' : ''}
+      </form>
+      <form class="card" id="pw"><h3>修改我的密码</h3>
+        <div class="grid"><label><span>原密码</span><input type="password" name="oldPassword" required></label>
+        <label><span>新密码（至少 8 位）</span><input type="password" name="newPassword" required minlength="8"></label></div>
+        <button class="btn">修改密码</button>
+      </form>`;
+    main.querySelector('#f').onsubmit = async e => { e.preventDefault(); await api('PUT', '/api/tenants/me', formData(e.target)); toast('已保存'); };
+    main.querySelector('#pw').onsubmit = async e => { e.preventDefault(); await api('POST', '/api/auth/password', formData(e.target)); toast('密码已修改'); e.target.reset(); };
+  };
+})();

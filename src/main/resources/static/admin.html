@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>平台管理 · WasteLink</title>
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <div class="brand">WasteLink</div>
+    <div class="who"><b>平台管理</b><br><span class="muted" id="who"></span></div>
+    <nav><a href="#tenants" data-k="tenants">企业管理</a><a href="#price" data-k="price">默认价格模板</a></nav>
+    <a href="#" id="logout" class="muted small logout">退出登录</a>
+  </aside>
+  <main id="main"></main>
+</div>
+<script src="/js/api.js"></script>
+<script src="/js/tier-editor.js"></script>
+<script>
+(() => {
+  const acc = WL.account();
+  if (!WL.token() || !acc || acc.role !== 'PLATFORM_ADMIN') { location.href = '/'; return; }
+  const { api, esc, dt, toast } = WL;
+  document.getElementById('who').textContent = acc.displayName;
+  document.getElementById('logout').onclick = e => { e.preventDefault(); WL.logout(); };
+  const main = document.getElementById('main');
+  const TYPES = { SUPPLIER: '供应端', SUPPLY_CHAIN: '供应链服务企业', INCINERATOR: '垃圾焚烧厂' };
+
+  async function tenants() {
+    const p = new URLSearchParams(location.hash.split('?')[1] || '');
+    const page = await api('GET', '/api/admin/tenants?' + new URLSearchParams({ type: p.get('type') || '', keyword: p.get('keyword') || '', size: 100 }));
+    main.innerHTML = `
+      <div class="page-head"><h2>企业管理</h2><span class="muted">共 ${page.total} 家</span></div>
+      <form class="filters" id="flt">
+        <select name="type"><option value="">全部类型</option>${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+        <input name="keyword" placeholder="企业名称" value="${esc(p.get('keyword') || '')}"><button class="btn ghost">查询</button>
+      </form>
+      <div class="table-wrap"><table>
+        <thead><tr><th>企业名称</th><th>类型</th><th>信用代码</th><th>联系人</th><th>注册时间</th><th>状态</th><th></th></tr></thead>
+        <tbody>${page.items.map(t => `<tr><td>${esc(t.name)}</td><td>${esc(t.typeLabel)}</td><td>${esc(t.creditCode)}</td>
+          <td>${esc(t.contactName)} ${esc(t.contactPhone)}</td><td>${dt(t.createdAt)}</td>
+          <td>${t.status === 'ACTIVE' ? '<span class="tag ok">正常</span>' : '<span class="tag bad">已停用</span>'}</td>
+          <td><button class="btn sm ghost" data-u="${t.id}">账号</button>
+              <button class="btn sm ${t.status === 'ACTIVE' ? 'danger' : ''}" data-s="${t.id}" data-to="${t.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'}">${t.status === 'ACTIVE' ? '停用' : '启用'}</button></td></tr>`).join('')}
+        </tbody></table></div><div id="users"></div>`;
+    const f = main.querySelector('#flt');
+    f.type.value = p.get('type') || '';
+    f.onsubmit = e => { e.preventDefault(); location.hash = 'tenants?' + new URLSearchParams(WL.formData(f)); };
+    main.querySelectorAll('[data-s]').forEach(b => b.onclick = async () => {
+      if (b.dataset.to === 'DISABLED' && !confirm('停用后该企业所有账号立即无法登录，确定停用？')) return;
+      await api('POST', `/api/admin/tenants/${b.dataset.s}/status`, { status: b.dataset.to });
+      toast('已更新'); route();
+    });
+    main.querySelectorAll('[data-u]').forEach(b => b.onclick = async () => {
+      const us = await api('GET', `/api/admin/tenants/${b.dataset.u}/users`);
+      main.querySelector('#users').innerHTML = `<div class="card" style="margin-top:16px"><h3>账号</h3><table>
+        <thead><tr><th>用户名</th><th>姓名</th><th>角色</th><th>手机</th><th>状态</th><th>最近登录</th></tr></thead>
+        <tbody>${us.map(u => `<tr><td>${esc(u.username)}</td><td>${esc(u.displayName)}</td><td>${esc(u.roleLabel)}</td><td>${esc(u.phone)}</td>
+          <td>${u.enabled ? '启用' : '停用'}</td><td>${dt(u.lastLoginAt)}</td></tr>`).join('')}</tbody></table></div>`;
+    });
+  }
+
+  async function price() {
+    const rules = await api('GET', '/api/admin/price-template');
+    main.innerHTML = `<div class="page-head"><h2>平台默认价格模板</h2></div>
+      <form class="card" id="f"><p class="muted">新建供货合同时自动带入，双方可以在合同里改。修改模板只影响之后新建的合同，已签合同不受影响。</p>
+        <div id="ed"></div><p style="margin-top:12px"><button class="btn">保存模板</button></p></form>`;
+    const ed = WL.tierEditor(rules, true);
+    main.querySelector('#ed').appendChild(ed.el);
+    main.querySelector('#f').onsubmit = async e => { e.preventDefault(); await api('PUT', '/api/admin/price-template', ed.read()); toast('模板已保存'); };
+  }
+
+  async function route() {
+    const k = (location.hash.replace('#', '').split('?')[0]) || 'tenants';
+    document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.k === k));
+    main.innerHTML = '<div class="empty">加载中…</div>';
+    await (k === 'price' ? price() : tenants());
+  }
+  window.addEventListener('hashchange', route);
+  route();
+})();
+</script>
+</body>
+</html>
