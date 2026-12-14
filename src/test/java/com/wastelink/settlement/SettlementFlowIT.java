@@ -161,6 +161,20 @@ class SettlementFlowIT extends IntegrationTestBase {
         var csv = mvc.perform(MockMvcRequestBuilders.get("/api/settlements/" + again.id() + "/export")
                 .header("Authorization", "Bearer " + sp.token())).andReturn().getResponse();
         assertThat(csv.getContentAsString(StandardCharsets.UTF_8)).contains("BD001", "1631.88", "合计金额(元),3008.88");
+
+        // 报表：默认只统计已确认（2700）；含未确认再加 3008.88
+        Resp byTier = get("/api/reports/summary?groupBy=TIER&from=2027-01-01&to=2027-01-31", sp.token());
+        assertThat(byTier.get("total").get("amount").decimalValue()).isEqualByComparingTo("2700.00");
+        assertThat(byTier.get("rows").get(0).get("label").asString()).isEqualTo("5000 大卡及以上");
+        Resp all = get("/api/reports/summary?groupBy=TIER&from=2027-01-01&to=2027-01-31&includePending=true",
+                sp.token());
+        assertThat(all.get("total").get("amount").decimalValue()).isEqualByComparingTo("5708.88");
+        assertThat(all.get("rows").get(0).get("label").asString()).isEqualTo("2500–3000 大卡（不含 3000）");
+        // 焚烧厂是买方：按合作方看支出
+        Resp plantView = get("/api/reports/summary?groupBy=COUNTERPARTY&direction=PURCHASES&from=2027-01-01"
+                + "&to=2027-01-31", plant.token());
+        assertThat(plantView.get("rows").get(0).get("label").asString()).isEqualTo("绿链供应链");
+        assertThat(plantView.get("rows").get(0).get("netTon").decimalValue()).isEqualByComparingTo("27.000");
     }
 
     @Test

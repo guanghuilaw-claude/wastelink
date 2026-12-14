@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WasteLink 固废供应链协同平台</title>
+<style>
+  :root {
+    --ink: #1d2a26;
+    --muted: #5d6b66;
+    --line: #d6ded9;
+    --bg: #f4f6f3;
+    --card: #ffffff;
+    --accent: #2f6b4f;
+    --accent-dark: #24543e;
+    --error: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header { padding: 24px 40px; font-weight: 700; font-size: 20px; letter-spacing: .5px; }
+  header span { color: var(--accent); }
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 440px;
+    gap: 64px;
+    align-items: center;
+    max-width: 1120px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 24px 40px 64px;
+  }
+  .intro h1 { font-size: 40px; line-height: 1.3; margin: 0 0 20px; font-weight: 700; }
+  .intro p { font-size: 17px; line-height: 1.8; color: var(--muted); margin: 0 0 28px; max-width: 30em; }
+  .chain { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--muted); font-size: 15px; }
+  .chain b { color: var(--ink); background: #e6ece8; padding: 6px 12px; border-radius: 6px; font-weight: 600; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 36px 36px 28px;
+    box-shadow: 0 8px 28px rgba(29, 42, 38, .07);
+  }
+  .card h2 { margin: 0 0 24px; font-size: 22px; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 0 0 6px; }
+  input, select {
+    width: 100%;
+    font-size: 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    margin-bottom: 16px;
+    background: #fff;
+    color: var(--ink);
+  }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  button {
+    width: 100%;
+    font-size: 17px;
+    font-weight: 600;
+    padding: 13px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+  }
+  button:hover { background: var(--accent-dark); }
+  button:disabled { opacity: .6; cursor: default; }
+  .switch { margin-top: 18px; text-align: center; font-size: 14px; color: var(--muted); }
+  .switch a { color: var(--accent); text-decoration: none; font-weight: 600; cursor: pointer; }
+  .msg { min-height: 20px; font-size: 14px; color: var(--error); margin: -4px 0 12px; white-space: pre-line; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .roles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+  .roles input { display: none; }
+  .roles label {
+    margin: 0; text-align: center; padding: 10px 4px; border: 1px solid var(--line); border-radius: 8px;
+    cursor: pointer; font-size: 14px; color: var(--ink);
+  }
+  .roles input:checked + label { border-color: var(--accent); background: #e9f1ec; color: var(--accent-dark); font-weight: 600; }
+  .welcome p { color: var(--muted); line-height: 1.8; margin: 0 0 8px; }
+  .welcome strong { color: var(--ink); }
+  .hidden { display: none; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 20px; }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; gap: 32px; padding: 16px 20px 40px; }
+    header { padding: 20px; }
+    .intro h1 { font-size: 30px; }
+  }
+</style>
+</head>
+<body>
+<header>Waste<span>Link</span></header>
+
+<main>
+  <section class="intro">
+    <h1>各方协同处置固废<br>让城市更好</h1>
+    <p>WasteLink 把产废企业、供应链服务企业和焚烧处置终端连在一起：合同、过磅、第三方检测和结算在同一个地方完成，数据双方共见，对账不再来回核。</p>
+    <div class="chain"><b>生产</b>→<b>运输</b>→<b>处置</b>→<b>利用</b></div>
+  </section>
+
+  <section class="card">
+    <!-- 登录 -->
+    <form id="login-form">
+      <h2>登录</h2>
+      <label for="login-username">账号</label>
+      <input id="login-username" autocomplete="username" required>
+      <label for="login-password">密码</label>
+      <input id="login-password" type="password" autocomplete="current-password" required>
+      <div class="msg" id="login-msg"></div>
+      <button type="submit">登录</button>
+      <div class="switch">还没有账号？<a data-go="register">企业注册</a></div>
+    </form>
+
+    <!-- 注册 -->
+    <form id="register-form" class="hidden">
+      <h2>企业注册</h2>
+      <label>企业角色</label>
+      <div class="roles">
+        <input type="radio" name="tenantType" id="r1" value="SUPPLIER" checked><label for="r1">供应端</label>
+        <input type="radio" name="tenantType" id="r2" value="SERVICE_PROVIDER"><label for="r2">供应链服务企业</label>
+        <input type="radio" name="tenantType" id="r3" value="INCINERATOR"><label for="r3">垃圾焚烧厂</label>
+      </div>
+      <label for="companyName">企业名称</label>
+      <input id="companyName" required maxlength="128">
+      <label for="creditCode">统一社会信用代码</label>
+      <input id="creditCode" required maxlength="18">
+      <div class="row2">
+        <div><label for="contactName">联系人</label><input id="contactName" required maxlength="64"></div>
+        <div><label for="contactPhone">联系电话</label><input id="contactPhone" required maxlength="32"></div>
+      </div>
+      <label for="username">登录账号</label>
+      <input id="username" required autocomplete="username" maxlength="64">
+      <label for="password">密码（至少 8 位）</label>
+      <input id="password" type="password" required minlength="8" autocomplete="new-password">
+      <div class="msg" id="register-msg"></div>
+      <button type="submit">注册并登录</button>
+      <div class="switch">已有账号？<a data-go="login">返回登录</a></div>
+    </form>
+
+    <!-- 已登录 -->
+    <div id="welcome" class="welcome hidden">
+      <h2 id="welcome-title"></h2>
+      <p id="welcome-detail"></p>
+      <p>业务管理界面正在开发中，接口已可用（见接口文档）。</p>
+      <div class="switch"><a id="logout">退出登录</a></div>
+    </div>
+  </section>
+</main>
+
+<footer>WasteLink 固废供应链协同平台</footer>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const TOKEN_KEY = 'wastelink.token';
+
+  function show(which) {
+    $('login-form').classList.toggle('hidden', which !== 'login');
+    $('register-form').classList.toggle('hidden', which !== 'register');
+    $('welcome').classList.toggle('hidden', which !== 'welcome');
+  }
+
+  document.querySelectorAll('[data-go]').forEach((a) => a.addEventListener('click', () => show(a.dataset.go)));
+
+  async function api(path, options = {}) {
+    const headers = { 'Content-Type': 'application/json' };
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const res = await fetch(path, { ...options, headers });
+    const body = res.status === 204 ? {} : await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const details = (body.details || []).join('\n');
+      throw new Error((body.message || '请求失败') + (details ? '\n' + details : ''));
+    }
+    return body;
+  }
+
+  function enter(profile) {
+    $('welcome-title').textContent = profile.tenantName || '平台管理';
+    $('welcome-detail').innerHTML = '';
+    const strong = document.createElement('strong');
+    strong.textContent = profile.displayName;
+    $('welcome-detail').append(strong, '，你好。' + (profile.tenantTypeLabel ? profile.tenantTypeLabel + ' · ' : '') + profile.roleLabel);
+    show('welcome');
+  }
+
+  async function submit(form, msgEl, fn) {
+    const btn = form.querySelector('button');
+    msgEl.textContent = '';
+    btn.disabled = true;
+    try {
+      const res = await fn();
+      localStorage.setItem(TOKEN_KEY, res.token);
+      enter(res.profile);
+    } catch (e) {
+      msgEl.textContent = e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  $('login-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    submit(e.target, $('login-msg'), () => api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: $('login-username').value.trim(), password: $('login-password').value }),
+    }));
+  });
+
+  $('register-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    submit(e.target, $('register-msg'), () => api('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        tenantType: document.querySelector('input[name=tenantType]:checked').value,
+        companyName: $('companyName').value.trim(),
+        creditCode: $('creditCode').value.trim().toUpperCase(),
+        contactName: $('contactName').value.trim(),
+        contactPhone: $('contactPhone').value.trim(),
+        username: $('username').value.trim(),
+        password: $('password').value,
+      }),
+    }));
+  });
+
+  $('logout').addEventListener('click', () => {
+    localStorage.removeItem(TOKEN_KEY);
+    $('login-password').value = '';
+    $('login-msg').textContent = '';
+    show('login');
+  });
+
+  if (localStorage.getItem(TOKEN_KEY)) {
+    api('/api/auth/me').then(enter).catch(() => localStorage.removeItem(TOKEN_KEY));
+  }
+</script>
+</body>
+</html>

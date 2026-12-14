@@ -1,0 +1,39 @@
+# 本地一键启动 / 私有部署参考。敏感配置放在同目录 .env 文件里（参见 .env.example）。
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: wastelink
+      POSTGRES_USER: wastelink
+      POSTGRES_PASSWORD: ${WASTELINK_DB_PASSWORD:?请在 .env 中设置 WASTELINK_DB_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wastelink -d wastelink"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      WASTELINK_DB_URL: jdbc:postgresql://db:5432/wastelink
+      WASTELINK_DB_USERNAME: wastelink
+      WASTELINK_DB_PASSWORD: ${WASTELINK_DB_PASSWORD}
+      WASTELINK_JWT_SECRET: ${WASTELINK_JWT_SECRET:?请在 .env 中设置 WASTELINK_JWT_SECRET}
+      WASTELINK_ADMIN_USERNAME: ${WASTELINK_ADMIN_USERNAME:-}
+      WASTELINK_ADMIN_PASSWORD: ${WASTELINK_ADMIN_PASSWORD:-}
+    ports:
+      - "8080:8080"
+    volumes:
+      - app-data:/app/data
+
+volumes:
+  db-data:
+  app-data:
