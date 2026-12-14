@@ -78,6 +78,7 @@
   .switch { margin-top: 18px; text-align: center; font-size: 14px; color: var(--muted); }
   .switch a { color: var(--accent); text-decoration: none; font-weight: 600; cursor: pointer; }
   .msg { min-height: 20px; font-size: 14px; color: var(--error); margin: -4px 0 12px; white-space: pre-line; }
+  .msg.ok { color: var(--accent-dark); }
   .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .roles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
   .roles input { display: none; }
@@ -142,7 +143,8 @@
       <label for="password">密码（至少 8 位）</label>
       <input id="password" type="password" required minlength="8" autocomplete="new-password">
       <div class="msg" id="register-msg"></div>
-      <button type="submit">注册并登录</button>
+      <p style="font-size:13px;color:var(--muted);margin:-4px 0 14px">提交后由平台审核，通过后即可登录。</p>
+      <button type="submit">提交注册</button>
       <div class="switch">已有账号？<a data-go="login">返回登录</a></div>
     </form>
 
@@ -195,6 +197,7 @@
   async function submit(form, msgEl, fn) {
     const btn = form.querySelector('button');
     msgEl.textContent = '';
+    msgEl.classList.remove('ok');
     btn.disabled = true;
     try {
       const res = await fn();
@@ -215,20 +218,34 @@
     }));
   });
 
-  $('register-form').addEventListener('submit', (e) => {
+  $('register-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    submit(e.target, $('register-msg'), () => api('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        tenantType: document.querySelector('input[name=tenantType]:checked').value,
-        companyName: $('companyName').value.trim(),
-        creditCode: $('creditCode').value.trim().toUpperCase(),
-        contactName: $('contactName').value.trim(),
-        contactPhone: $('contactPhone').value.trim(),
-        username: $('username').value.trim(),
-        password: $('password').value,
-      }),
-    }));
+    const btn = e.target.querySelector('button');
+    $('register-msg').textContent = '';
+    btn.disabled = true;
+    try {
+      const res = await api('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantType: document.querySelector('input[name=tenantType]:checked').value,
+          companyName: $('companyName').value.trim(),
+          creditCode: $('creditCode').value.trim().toUpperCase(),
+          contactName: $('contactName').value.trim(),
+          contactPhone: $('contactPhone').value.trim(),
+          username: $('username').value.trim(),
+          password: $('password').value,
+        }),
+      });
+      $('login-username').value = $('username').value.trim();
+      e.target.reset();
+      show('login');
+      $('login-msg').classList.add('ok');
+      $('login-msg').textContent = res.message;
+    } catch (err) {
+      $('register-msg').textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   $('logout').addEventListener('click', () => {

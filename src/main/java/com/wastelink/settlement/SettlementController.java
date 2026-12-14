@@ -7,6 +7,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.wastelink.common.PageResult;
 import com.wastelink.settlement.SettlementDtos.GenerateRequest;
 import com.wastelink.settlement.SettlementDtos.LinePriceRequest;
+import com.wastelink.settlement.SettlementDtos.ReasonRequest;
 import com.wastelink.settlement.SettlementDtos.SettlementSummary;
 import com.wastelink.settlement.SettlementDtos.SettlementView;
 
@@ -57,7 +59,13 @@ public class SettlementController {
     @PutMapping("/{id}/lines/{lineId}/price")
     public SettlementView setLinePrice(@PathVariable Long id, @PathVariable Long lineId,
                                        @Valid @RequestBody LinePriceRequest req) {
-        return service.setLinePrice(id, lineId, req.unitPrice());
+        return service.setLinePrice(id, lineId, req.unitPrice(), req.reason());
+    }
+
+    @DeleteMapping("/{id}/lines/{lineId}")
+    public SettlementView removeLine(@PathVariable Long id, @PathVariable Long lineId,
+                                     @Valid @RequestBody ReasonRequest req) {
+        return service.removeLine(id, lineId, req.reason());
     }
 
     @PostMapping("/{id}/submit")
@@ -71,13 +79,36 @@ public class SettlementController {
     }
 
     @PostMapping("/{id}/send-back")
-    public SettlementView sendBack(@PathVariable Long id) {
-        return service.sendBack(id);
+    public SettlementView sendBack(@PathVariable Long id, @Valid @RequestBody ReasonRequest req) {
+        return service.sendBack(id, req.reason());
     }
 
+    /** 作废：仅限从未双方确认过的结算单。 */
     @PostMapping("/{id}/cancel")
-    public SettlementView cancel(@PathVariable Long id) {
-        return service.cancel(id);
+    public SettlementView cancel(@PathVariable Long id, @Valid @RequestBody ReasonRequest req) {
+        return service.cancel(id, req.reason());
+    }
+
+    /** 已确认的结算单申请修改。 */
+    @PostMapping("/{id}/amendment")
+    public SettlementView requestAmendment(@PathVariable Long id, @Valid @RequestBody ReasonRequest req) {
+        return service.requestAmendment(id, req.reason());
+    }
+
+    /** 合同对方同意修改：结算单回到草稿。 */
+    @PostMapping("/{id}/amendment/approve")
+    public SettlementView approveAmendment(@PathVariable Long id) {
+        return service.approveAmendment(id);
+    }
+
+    @PostMapping("/{id}/amendment/reject")
+    public SettlementView rejectAmendment(@PathVariable Long id, @Valid @RequestBody ReasonRequest req) {
+        return service.rejectAmendment(id, req.reason());
+    }
+
+    @PostMapping("/{id}/amendment/withdraw")
+    public SettlementView withdrawAmendment(@PathVariable Long id) {
+        return service.withdrawAmendment(id);
     }
 
     @GetMapping("/{id}/export")

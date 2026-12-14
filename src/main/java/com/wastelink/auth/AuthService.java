@@ -37,7 +37,7 @@ public class AuthService {
     }
 
     @Transactional
-    public LoginResponse register(RegisterRequest req) {
+    public AuthDtos.RegisterResponse register(RegisterRequest req) {
         String creditCode = req.creditCode().trim().toUpperCase();
         if (tenants.existsByCreditCode(creditCode)) {
             throw BusinessException.conflict("该统一社会信用代码已注册，请联系企业负责人为你开通账号");
@@ -54,7 +54,8 @@ public class AuthService {
                 req.contactName(), UserRole.OWNER);
         owner.setPhone(req.contactPhone());
         users.save(owner);
-        return respond(owner, tenant);
+        return new AuthDtos.RegisterResponse(tenant.getId(), tenant.getStatus().name(),
+                "注册资料已提交，平台审核通过后即可用该账号登录");
     }
 
     @Transactional(readOnly = true)
@@ -68,8 +69,15 @@ public class AuthService {
         Tenant tenant = null;
         if (user.getTenantId() != null) {
             tenant = tenants.findById(user.getTenantId()).orElseThrow();
-            if (!tenant.isActive()) {
-                throw new BusinessException(HttpStatus.UNAUTHORIZED, "ACCOUNT_INACTIVE", "所属企业已被停用，请联系平台");
+            switch (tenant.getStatus()) {
+                case ACTIVE -> { }
+                case PENDING_REVIEW -> throw new BusinessException(HttpStatus.FORBIDDEN, "TENANT_PENDING_REVIEW",
+                        "企业资料正在等待平台审核，审核通过后即可登录");
+                case REJECTED -> throw new BusinessException(HttpStatus.FORBIDDEN, "TENANT_REJECTED",
+                        "企业注册未通过平台审核" + (tenant.getReviewRemark() == null ? "" : "：" + tenant.getReviewRemark())
+                                + "。如需重新提交请联系平台");
+                case DISABLED -> throw new BusinessException(HttpStatus.UNAUTHORIZED, "ACCOUNT_INACTIVE",
+                        "所属企业已被停用，请联系平台");
             }
         }
         return respond(user, tenant);

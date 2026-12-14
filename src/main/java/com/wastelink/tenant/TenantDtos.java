@@ -14,10 +14,12 @@ public final class TenantDtos {
 
     public record TenantView(Long id, String name, String creditCode, TenantType type, String typeLabel,
                              String contactName, String contactPhone, String address, TenantStatus status,
+                             String statusLabel, String reviewRemark, OffsetDateTime reviewedAt,
                              OffsetDateTime createdAt) {
         public static TenantView of(Tenant t) {
             return new TenantView(t.getId(), t.getName(), t.getCreditCode(), t.getType(), t.getType().label(),
-                    t.getContactName(), t.getContactPhone(), t.getAddress(), t.getStatus(), t.getCreatedAt());
+                    t.getContactName(), t.getContactPhone(), t.getAddress(), t.getStatus(), t.getStatus().label(),
+                    t.getReviewRemark(), t.getReviewedAt(), t.getCreatedAt());
         }
     }
 

@@ -24,8 +24,10 @@ public interface TenantRepository extends JpaRepository<Tenant, Long> {
     @Query("""
             select t from Tenant t
             where (:type is null or t.type = :type)
+              and (:status is null or t.status = :status)
               and (:keyword is null or t.name like concat('%', cast(:keyword as string), '%')
                    or t.creditCode = :keyword)
             """)
-    Page<Tenant> searchAll(@Param("type") TenantType type, @Param("keyword") String keyword, Pageable pageable);
+    Page<Tenant> searchAll(@Param("type") TenantType type, @Param("status") TenantStatus status,
+                           @Param("keyword") String keyword, Pageable pageable);
 }

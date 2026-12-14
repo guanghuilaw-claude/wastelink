@@ -19,7 +19,7 @@ createdb -O wastelink wastelink_test   # 跑测试用
 # 2. 启动（首次启动自动建表，并按环境变量创建平台管理员）
 WASTELINK_ADMIN_USERNAME=admin WASTELINK_ADMIN_PASSWORD='至少12位的密码' mvn spring-boot:run
 
-# 3. 打开 http://localhost:8080
+# 3. 打开 http://localhost:8080 。企业注册后需平台管理员审核通过才能登录
 ```
 
 测试（单元测试 + 基于真实 PostgreSQL 的集成测试，会清空 `wastelink_test` 库）：
@@ -56,7 +56,7 @@ docker compose up -d --build
 | 供应端 | 签收购合同（卖方）/ 直供焚烧厂的供货合同；管理车辆司机；查看关联的地磅单、检测报告；结算 |
 | 供应链服务企业 | 签收购合同（买方）和供货合同（卖方）；管理车辆司机；为地磅单标注货源收购合同；上传检测报告；结算 |
 | 垃圾焚烧厂 | 签供货合同（买方）；录入/导入地磅单；上传、确认或驳回检测报告；结算 |
-| 平台管理员 | 停用/启用企业；维护默认价格模板（`/api/platform/**`） |
+| 平台管理员 | 审核企业注册；停用/恢复企业；维护默认价格模板（`/api/platform/**`） |
 
 企业内账号：**负责人**（全部权限 + 管理账号）、**主管**（合同、确认报告、确认结算）、**操作员**（录入类操作）。司机暂不设账号。
 
@@ -71,7 +71,11 @@ docker compose up -d --build
 | 4000–5000 | 90 元/吨 |
 | ≥ 5000 | 双方议定（结算时人工填价） |
 
-分界值归高一档；含水率 > 46% 单价降 10%，> 60% 拒收；重量取焚烧厂地磅单净重，热值和含水率取焚烧厂确认过的第三方检测报告；金额四舍五入到分。收购合同（供应端 → 服务企业）不带默认价格，由双方填写。
+分界值归高一档；含水率 > 46% 单价降 10%，> 60% 拒收；重量取焚烧厂地磅单净重；金额四舍五入到分。收购合同（供应端 → 服务企业）不带默认价格，由双方填写。
+
+检测为**抽检**：关联了已确认检测报告的磅单按报告的热值、含水率套用上表；未抽检的磅单按合同约定的“未抽检单价”，未约定则人工填价。
+
+**结算单**：生成草稿 → 提交（按最新磅单和报告重新计价）→ 双方各自确认。已确认的结算单**不能作废**；修改须一方申请、合同对方同意后回到草稿，改完双方重新确认，全程留操作记录。
 
 ## 接口一览
 
@@ -79,7 +83,7 @@ docker compose up -d --build
 
 | 模块 | 方法与路径 | 说明 |
 | --- | --- | --- |
-| 认证 | `POST /api/auth/register` | 企业注册（绑定企业角色），返回 token |
+| 认证 | `POST /api/auth/register` | 企业注册（绑定企业角色），进入平台审核 |
 | | `POST /api/auth/login` | 登录（所有角色同一入口） |
 | | `GET /api/auth/me` · `POST /api/auth/password` | 当前用户 · 改密码 |
 | 企业 | `GET/PUT /api/tenant` | 本企业信息 |
@@ -98,10 +102,12 @@ docker compose up -d --build
 | | `POST /api/inspection-reports`（multipart: meta JSON + file） | 上传（PDF/JPG/PNG，≤ 20MB），可同时关联地磅单 |
 | | `PUT /{id}/weighbills` · `POST /{id}/confirm` · `POST /{id}/reject` | 关联地磅单 · 焚烧厂确认/驳回 |
 | 结算 | `GET/POST /api/settlements` · `GET /api/settlements/{id}` | 按合同 + 期间生成草稿（返回未纳入的地磅单及原因） |
-| | `PUT /{id}/lines/{lineId}/price` | 议定档人工填价 |
-| | `POST /{id}/submit` · `/confirm` · `/send-back` · `/cancel` · `GET /{id}/export` | 提交、双方各自确认、退回、作废、导出对账 CSV |
+| | `PUT /{id}/lines/{lineId}/price` · `DELETE /{id}/lines/{lineId}` | 草稿中人工填价（改规则价须写原因）· 移除明细 |
+| | `POST /{id}/submit` · `/confirm` · `/send-back` · `/cancel` · `GET /{id}/export` | 提交、双方各自确认、退回、作废（仅未确认过的）、导出对账 CSV |
+| | `POST /{id}/amendment` · `/amendment/approve` · `/amendment/reject` · `/amendment/withdraw` | 已确认结算单：申请修改、对方同意或不同意、申请方撤回 |
 | 报表 | `GET /api/reports/summary?groupBy=COUNTERPARTY\|MONTH\|TIER&from=&to=&direction=SALES\|PURCHASES` | 吨数与金额汇总 |
-| 平台 | `GET /api/platform/tenants` · `PUT /api/platform/tenants/{id}/status` · `PUT /api/platform/price-template` | 平台管理员 |
+| 平台 | `GET /api/platform/tenants?status=PENDING_REVIEW` · `POST /{id}/approve` · `POST /{id}/reject` | 企业审核 |
+| | `PUT /api/platform/tenants/{id}/status` · `PUT /api/platform/price-template` | 停用/恢复企业 · 默认价格模板 |
 
 ## 代码结构
 

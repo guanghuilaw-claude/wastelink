@@ -68,6 +68,10 @@ public class Contract extends BaseEntity {
     @Column(name = "moisture_reject_threshold")
     private BigDecimal moistureRejectThreshold;
 
+    /** 未抽检磅单的单价（元/吨）。为空表示未约定，结算时需人工填价。 */
+    @Column(name = "unsampled_unit_price")
+    private BigDecimal unsampledUnitPrice;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private ContractStatus status = ContractStatus.DRAFT;
@@ -172,6 +176,8 @@ public class Contract extends BaseEntity {
     public LocalDate getEndDate() { return endDate; }
     public void setEndDate(LocalDate endDate) { this.endDate = endDate; }
     public ContractStatus getStatus() { return status; }
+    public BigDecimal getUnsampledUnitPrice() { return unsampledUnitPrice; }
+    public void setUnsampledUnitPrice(BigDecimal unsampledUnitPrice) { this.unsampledUnitPrice = unsampledUnitPrice; }
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
     public OffsetDateTime getActivatedAt() { return activatedAt; }

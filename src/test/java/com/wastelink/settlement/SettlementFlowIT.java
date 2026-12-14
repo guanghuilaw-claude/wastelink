@@ -89,80 +89,81 @@ class SettlementFlowIT extends IntegrationTestBase {
     }
 
     @Test
-    void fullFlowFromWeighbillToConfirmedSettlement() throws Exception {
+    void fullFlowWithSampledAndUnsampledWeighbills() throws Exception {
         long w1 = weighbill("BD001", "45.320", "15.100", "2027-01-15T08:30:00+08:00");  // 净重 30.220
         long w2 = weighbill("BD002", "40.000", "14.500", "2027-01-15T10:00:00+08:00");  // 净重 25.500
         long w3 = weighbill("BD003", "42.000", "15.000", "2027-01-16T09:00:00+08:00");  // 净重 27.000
-        long w4 = weighbill("BD004", "41.000", "15.000", "2027-01-20T09:00:00+08:00");  // 净重 26.000，无报告
+        weighbill("BD004", "41.000", "15.000", "2027-01-20T09:00:00+08:00");             // 净重 26.000，未抽检
 
-        // 批次 1：2600 大卡、含水率 48% → 60 × 0.9 = 54 元/吨
+        // 抽检批次 1：2600 大卡、含水率 48% → 60 × 0.9 = 54 元/吨
         Resp r1 = uploadReport(sp, "JC-2027-001", 2600, "48.00", Set.of(w1, w2));
         assertThat(r1.status()).as(r1.body().toString()).isEqualTo(201);
-        assertThat(r1.get("weighbills").size()).isEqualTo(2);
-        // 批次 2：5200 大卡 → 双方议定
+        // 抽检批次 2：5200 大卡 → 双方议定
         long r2 = uploadReport(sp, "JC-2027-002", 5200, "40.00", Set.of(w3)).id();
 
-        // 供应链不能确认报告，焚烧厂可以
         assertThat(post("/api/inspection-reports/" + r1.id() + "/confirm", sp.token(), null).status()).isEqualTo(403);
-        assertThat(post("/api/inspection-reports/" + r1.id() + "/confirm", plant.token(), null).get("status").asString())
-                .isEqualTo("CONFIRMED");
+        post("/api/inspection-reports/" + r1.id() + "/confirm", plant.token(), null);
 
-        // 报告 2 未确认时生成：只纳入批次 1，BD003、BD004 跳过并说明原因
+        // 报告 2 待确认 → BD003 暂不纳入；BD004 未抽检也纳入（合同未约定未抽检单价 → 待定价）
         Resp s = post("/api/settlements", sp.token(), Map.of("contractId", supplyId,
                 "periodStart", "2027-01-01", "periodEnd", "2027-01-31"));
         assertThat(s.status()).as(s.body().toString()).isEqualTo(201);
-        assertThat(s.get("lines").size()).isEqualTo(2);
-        assertThat(s.get("totalNetTon").decimalValue()).isEqualByComparingTo("55.720");
+        assertThat(s.get("lines").size()).isEqualTo(3);
+        assertThat(s.get("skipped").toString()).contains("BD003", "检测报告待焚烧厂确认");
         // 30.220 × 54 = 1631.88；25.500 × 54 = 1377.00
         assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("3008.88");
-        assertThat(s.get("lines").get(0).get("note").asString()).contains("单价下调 10%");
-        assertThat(s.get("skipped").toString()).contains("BD003", "检测报告待焚烧厂确认", "BD004", "未关联检测报告");
+        JsonNode unsampled = s.get("lines").get(2);
+        assertThat(unsampled.get("basisLabel").asString()).isEqualTo("未抽检");
+        assertThat(unsampled.get("outcome").asString()).isEqualTo("NEEDS_PRICE");
+        assertThat(unsampled.get("lhvKcal").isNull()).isTrue();
         long s1 = s.id();
 
-        // 已进结算单的地磅单不能改、不能重复结算
-        assertThat(exec(MockMvcRequestBuilders.delete("/api/weighbills/" + w1), plant.token(), null).status())
-                .isEqualTo(400);
+        Resp blocked = post("/api/settlements/" + s1 + "/submit", sp.token(), null);
+        assertThat(blocked.get("message").asString()).contains("1 条明细未定价");
 
-        // 确认报告 2 后再生成：只纳入 BD003，为议定档
+        // 改动按规则算出的价格必须写原因
+        long sampledLine = s.get("lines").get(0).get("id").asLong();
+        assertThat(put("/api/settlements/" + s1 + "/lines/" + sampledLine + "/price", sp.token(),
+                Map.of("unitPrice", 58)).status()).isEqualTo(400);
+
+        Resp priced = put("/api/settlements/" + s1 + "/lines/" + unsampled.get("id").asLong() + "/price",
+                sp.token(), Map.of("unitPrice", 50));
+        assertThat(priced.get("totalAmount").decimalValue()).isEqualByComparingTo("4308.88");
+
+        // 确认报告 2 后生成第二张：BD003 议定档
         post("/api/inspection-reports/" + r2 + "/confirm", plant.token(), null);
         Resp s2 = post("/api/settlements", plant.token(), Map.of("contractId", supplyId,
                 "periodStart", "2027-01-01", "periodEnd", "2027-01-31"));
         assertThat(s2.get("lines").size()).isEqualTo(1);
         JsonNode line = s2.get("lines").get(0);
         assertThat(line.get("outcome").asString()).isEqualTo("NEEDS_PRICE");
-        assertThat(s2.get("totalAmount").decimalValue()).isEqualByComparingTo("0");
-
-        // 未填价不能提交
-        Resp blocked = post("/api/settlements/" + s2.id() + "/submit", plant.token(), null);
-        assertThat(blocked.status()).isEqualTo(400);
-        assertThat(blocked.get("message").asString()).contains("1 条“双方议定”明细未填价");
-
-        Resp priced = put("/api/settlements/" + s2.id() + "/lines/" + line.get("id").asLong() + "/price",
+        put("/api/settlements/" + s2.id() + "/lines/" + line.get("id").asLong() + "/price",
                 plant.token(), Map.of("unitPrice", 100));
-        assertThat(priced.get("totalAmount").decimalValue()).isEqualByComparingTo("2700.00");
-
-        // 双方确认
         post("/api/settlements/" + s2.id() + "/submit", plant.token(), null);
-        Resp half = post("/api/settlements/" + s2.id() + "/confirm", plant.token(), null);
-        assertThat(half.get("status").asString()).isEqualTo("PENDING_CONFIRM");
-        assertThat(post("/api/settlements/" + s2.id() + "/confirm", plant.token(), null).status()).isEqualTo(400);
+        assertThat(post("/api/settlements/" + s2.id() + "/confirm", plant.token(), null).get("status").asString())
+                .isEqualTo("PENDING_CONFIRM");
         Resp done = post("/api/settlements/" + s2.id() + "/confirm", sp.token(), null);
         assertThat(done.get("status").asString()).isEqualTo("CONFIRMED");
-        assertThat(post("/api/settlements/" + s2.id() + "/cancel", sp.token(), null).status()).isEqualTo(400);
+        assertThat(done.get("totalAmount").decimalValue()).isEqualByComparingTo("2700.00");
 
-        // 作废第一张结算单后地磅单释放，可以重新结算
-        assertThat(post("/api/settlements/" + s1 + "/cancel", sp.token(), null).get("status").asString())
-                .isEqualTo("CANCELLED");
+        // 已确认不能作废
+        Resp noCancel = post("/api/settlements/" + s2.id() + "/cancel", sp.token(), Map.of("reason", "想重算"));
+        assertThat(noCancel.status()).isEqualTo(400);
+        assertThat(noCancel.get("message").asString()).contains("已确认的结算单不能作废");
+
+        // 从未确认过的草稿可以作废，作废后磅单释放
+        assertThat(post("/api/settlements/" + s1 + "/cancel", sp.token(), Map.of("reason", "重新生成"))
+                .get("status").asString()).isEqualTo("CANCELLED");
         Resp again = post("/api/settlements", sp.token(), Map.of("contractId", supplyId,
                 "periodStart", "2027-01-01", "periodEnd", "2027-01-31"));
-        assertThat(again.get("lines").size()).isEqualTo(2);
+        assertThat(again.get("lines").size()).isEqualTo(3);
 
-        // 对账导出
         var csv = mvc.perform(MockMvcRequestBuilders.get("/api/settlements/" + again.id() + "/export")
                 .header("Authorization", "Bearer " + sp.token())).andReturn().getResponse();
-        assertThat(csv.getContentAsString(StandardCharsets.UTF_8)).contains("BD001", "1631.88", "合计金额(元),3008.88");
+        assertThat(csv.getContentAsString(StandardCharsets.UTF_8))
+                .contains("BD001", "抽检", "1631.88", "BD004", "未抽检", "合计金额(元),3008.88");
 
-        // 报表：默认只统计已确认（2700）；含未确认再加 3008.88
+        // 报表：默认只统计已确认（2700）；含未确认再加 3008.88，未抽检单列
         Resp byTier = get("/api/reports/summary?groupBy=TIER&from=2027-01-01&to=2027-01-31", sp.token());
         assertThat(byTier.get("total").get("amount").decimalValue()).isEqualByComparingTo("2700.00");
         assertThat(byTier.get("rows").get(0).get("label").asString()).isEqualTo("5000 大卡及以上");
@@ -170,11 +171,72 @@ class SettlementFlowIT extends IntegrationTestBase {
                 sp.token());
         assertThat(all.get("total").get("amount").decimalValue()).isEqualByComparingTo("5708.88");
         assertThat(all.get("rows").get(0).get("label").asString()).isEqualTo("2500–3000 大卡（不含 3000）");
-        // 焚烧厂是买方：按合作方看支出
+        assertThat(all.get("rows").get(2).get("label").asString()).isEqualTo("未抽检");
         Resp plantView = get("/api/reports/summary?groupBy=COUNTERPARTY&direction=PURCHASES&from=2027-01-01"
                 + "&to=2027-01-31", plant.token());
         assertThat(plantView.get("rows").get(0).get("label").asString()).isEqualTo("绿链供应链");
         assertThat(plantView.get("rows").get(0).get("netTon").decimalValue()).isEqualByComparingTo("27.000");
+    }
+
+    @Test
+    void confirmedSettlementCanOnlyBeAmendedWithBothParties() throws Exception {
+        // 合同约定未抽检单价 55 元/吨
+        Map<String, Object> m = contract("SUPPLY", plant.tenantId(), null);
+        m.put("unsampledUnitPrice", 55);
+        long cid = post("/api/contracts", sp.token(), m).id();
+        post("/api/contracts/" + cid + "/submit", sp.token(), null);
+        post("/api/contracts/" + cid + "/confirm", plant.token(), null);
+
+        Resp wb = post("/api/weighbills", plant.token(), Map.of("supplyContractId", cid, "billNo", "AM001",
+                "plateNo", "粤B12345", "grossTon", "40.000", "tareTon", "10.000",
+                "weighedAt", "2027-06-01T08:00:00+08:00"));
+        long w = wb.id();
+
+        Resp s = post("/api/settlements", sp.token(), Map.of("contractId", cid,
+                "periodStart", "2027-06-01", "periodEnd", "2027-06-30"));
+        long id = s.id();
+        assertThat(s.get("lines").get(0).get("note").asString()).contains("未抽检单价");
+        assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("1650.00");   // 30 × 55
+        post("/api/settlements/" + id + "/submit", sp.token(), null);
+        post("/api/settlements/" + id + "/confirm", sp.token(), null);
+        assertThat(post("/api/settlements/" + id + "/confirm", plant.token(), null).get("status").asString())
+                .isEqualTo("CONFIRMED");
+
+        // 已确认：磅单锁定、不能作废
+        Map<String, Object> fix = new HashMap<>(Map.of("supplyContractId", cid, "billNo", "AM001",
+                "plateNo", "粤B12345", "grossTon", "41.000", "tareTon", "10.000",
+                "weighedAt", "2027-06-01T08:00:00+08:00"));
+        assertThat(put("/api/weighbills/" + w, plant.token(), fix).status()).isEqualTo(400);
+        assertThat(post("/api/settlements/" + id + "/cancel", plant.token(), Map.of("reason", "x")).status())
+                .isEqualTo(400);
+
+        // 焚烧厂申请修改；自己不能批准；供应链不同意 → 恢复已确认
+        Resp req = post("/api/settlements/" + id + "/amendment", plant.token(), Map.of("reason", "毛重录错，应为 41 吨"));
+        assertThat(req.get("status").asString()).isEqualTo("AMENDMENT_REQUESTED");
+        assertThat(post("/api/settlements/" + id + "/amendment/approve", plant.token(), null).status()).isEqualTo(403);
+        Resp no = post("/api/settlements/" + id + "/amendment/reject", sp.token(), Map.of("reason", "请先提供磅房记录"));
+        assertThat(no.get("status").asString()).isEqualTo("CONFIRMED");
+        assertThat(no.get("sellerConfirmedAt").isNull()).isFalse();
+
+        // 再次申请，供应链同意 → 回到草稿，双方确认清空
+        post("/api/settlements/" + id + "/amendment", plant.token(), Map.of("reason", "已附磅房记录"));
+        Resp yes = post("/api/settlements/" + id + "/amendment/approve", sp.token(), null);
+        assertThat(yes.get("status").asString()).isEqualTo("DRAFT");
+        assertThat(yes.get("sellerConfirmedAt").isNull()).isTrue();
+        assertThat(yes.get("canCancel").asBoolean()).isFalse();
+
+        // 草稿中可以修正磅单；提交时按最新净重重算：31 × 55 = 1705
+        assertThat(put("/api/weighbills/" + w, plant.token(), fix).status()).isEqualTo(200);
+        Resp resubmitted = post("/api/settlements/" + id + "/submit", plant.token(), null);
+        assertThat(resubmitted.get("totalAmount").decimalValue()).isEqualByComparingTo("1705.00");
+        assertThat(post("/api/settlements/" + id + "/cancel", plant.token(), Map.of("reason", "x")).status())
+                .isEqualTo(400);
+        post("/api/settlements/" + id + "/confirm", plant.token(), null);
+        Resp final_ = post("/api/settlements/" + id + "/confirm", sp.token(), null);
+        assertThat(final_.get("status").asString()).isEqualTo("CONFIRMED");
+        assertThat(final_.get("amendmentCount").asInt()).isEqualTo(1);
+        assertThat(final_.get("logs").toString()).contains("申请修改", "不同意修改", "请先提供磅房记录",
+                "同意修改", "毛重录错，应为 41 吨");
     }
 
     @Test

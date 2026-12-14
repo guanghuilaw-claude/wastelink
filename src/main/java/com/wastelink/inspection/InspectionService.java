@@ -158,8 +158,8 @@ public class InspectionService {
                 throw BusinessException.badRequest("磅单 " + w.getBillNo() + " 已关联其他检测报告");
             }
         }
-        if (settlementLines.existsByWeighbillIdInAndActiveTrue(ids)) {
-            throw BusinessException.badRequest("所选地磅单中有已进入结算单的，不能再关联检测报告");
+        if (settlementLines.anyLocked(ids)) {
+            throw BusinessException.badRequest("所选地磅单中有结算单已提交或已确认的，不能再关联检测报告");
         }
         list.forEach(w -> w.setInspectionReportId(r.getId()));
     }

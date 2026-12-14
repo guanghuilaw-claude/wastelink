@@ -74,6 +74,19 @@ public class Settlement extends BaseEntity {
 
     private String remark;
 
+    /** 曾经双方确认过：此后不能作废，只能经双方同意后修改。 */
+    @Column(name = "ever_confirmed", nullable = false)
+    private boolean everConfirmed;
+
+    @Column(name = "amendment_requested_by_tenant_id")
+    private Long amendmentRequestedByTenantId;
+
+    @Column(name = "amendment_reason")
+    private String amendmentReason;
+
+    @Column(name = "amendment_count", nullable = false)
+    private int amendmentCount;
+
     @Version
     private long version;
 
@@ -138,6 +151,9 @@ public class Settlement extends BaseEntity {
         }
         if (sellerConfirmedAt != null && buyerConfirmedAt != null) {
             status = SettlementStatus.CONFIRMED;
+            everConfirmed = true;
+            amendmentRequestedByTenantId = null;
+            amendmentReason = null;
         }
     }
 
@@ -152,6 +168,25 @@ public class Settlement extends BaseEntity {
         sellerConfirmedBy = null;
         buyerConfirmedAt = null;
         buyerConfirmedBy = null;
+    }
+
+    public void requestAmendment(Long tenantId, String reason) {
+        status = SettlementStatus.AMENDMENT_REQUESTED;
+        amendmentRequestedByTenantId = tenantId;
+        amendmentReason = reason;
+    }
+
+    /** 对方同意修改：回到草稿，清空双方确认，修改后需双方重新确认。 */
+    public void approveAmendment() {
+        amendmentCount++;
+        backToDraft();
+    }
+
+    /** 对方不同意或申请方撤回：恢复为已确认，原确认记录不变。 */
+    public void closeAmendment() {
+        status = SettlementStatus.CONFIRMED;
+        amendmentRequestedByTenantId = null;
+        amendmentReason = null;
     }
 
     public void cancel() {
@@ -175,5 +210,9 @@ public class Settlement extends BaseEntity {
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
     public long getVersion() { return version; }
+    public boolean isEverConfirmed() { return everConfirmed; }
+    public Long getAmendmentRequestedByTenantId() { return amendmentRequestedByTenantId; }
+    public String getAmendmentReason() { return amendmentReason; }
+    public int getAmendmentCount() { return amendmentCount; }
     public List<SettlementLine> getLines() { return lines; }
 }

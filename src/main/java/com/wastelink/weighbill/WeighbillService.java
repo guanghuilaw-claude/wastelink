@@ -103,7 +103,9 @@ public class WeighbillService {
         CurrentUser cu = requireIncinerator();
         Weighbill w = weighbills.findByIdAndTenantId(id, cu.tenantId())
                 .orElseThrow(() -> BusinessException.notFound("地磅单"));
-        requireNotSettled(w);
+        if (settlementLines.anyLocked(List.of(w.getId()))) {
+            throw BusinessException.badRequest("地磅单所在结算单已提交或已确认，不能修改；如需修改请先申请修改结算单");
+        }
         if (!w.getBillNo().equals(req.billNo().trim()) && weighbills.existsByTenantIdAndBillNo(cu.tenantId(), req.billNo().trim())) {
             throw BusinessException.conflict("磅单号 " + req.billNo() + " 已存在");
         }
@@ -245,7 +247,7 @@ public class WeighbillService {
 
     private void requireNotSettled(Weighbill w) {
         if (settlementLines.existsByWeighbillIdAndActiveTrue(w.getId())) {
-            throw BusinessException.badRequest("地磅单已进入结算单，不能修改或删除");
+            throw BusinessException.badRequest("地磅单已进入结算单，不能删除；请先从结算单草稿中移除");
         }
     }
 

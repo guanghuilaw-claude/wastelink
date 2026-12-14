@@ -26,7 +26,8 @@ import com.wastelink.security.CurrentUser;
 
 /**
  * 统计报表：基于结算明细（金额只在结算单里产生），按合作方、月份或热值档位汇总吨数和金额。
- * 时间按地磅单过磅时间（北京时间）。默认只统计已确认的结算单。
+ * 时间按地磅单过磅时间（北京时间）。默认只统计已确认的结算单（含申请修改中的）。
+ * 按热值档位分组时，未抽检的磅单单独列为“未抽检”。
  */
 @Service
 public class ReportService {
@@ -74,7 +75,7 @@ public class ReportService {
         String otherCol = sales ? "s.buyer_tenant_id" : "s.seller_tenant_id";
         String sql = """
                 select l.contract_id, %2$s as counterparty_id, t.name as counterparty_name, w.weighed_at,
-                       l.lhv_kcal, l.outcome, l.net_ton, l.amount
+                       coalesce(l.lhv_kcal, -1), l.outcome, l.net_ton, l.amount
                 from settlement_line l
                 join settlement s on s.id = l.settlement_id
                 join weighbill w on w.id = l.weighbill_id
@@ -88,7 +89,8 @@ public class ReportService {
                 """.formatted(meCol, otherCol);
         MapSqlParameterSource p = new MapSqlParameterSource()
                 .addValue("me", me)
-                .addValue("statuses", includePending ? List.of("CONFIRMED", "PENDING_CONFIRM", "DRAFT") : List.of("CONFIRMED"))
+                .addValue("statuses", includePending ? List.of("CONFIRMED", "AMENDMENT_REQUESTED", "PENDING_CONFIRM", "DRAFT")
+                        : List.of("CONFIRMED", "AMENDMENT_REQUESTED"))
                 .addValue("from", Zones.startOf(from))
                 .addValue("to", Zones.startOf(to.plusDays(1)))
                 .addValue("type", contractType == null ? null : contractType.name());
@@ -114,6 +116,11 @@ public class ReportService {
                     sort = key;
                 }
                 default -> {
+                    if (r.lhv() < 0) {
+                        groups.computeIfAbsent("UNSAMPLED", k -> new Acc(k, "未抽检", "~")).add(r);
+                        total.add(r);
+                        continue;
+                    }
                     PricingRule rule = rules.computeIfAbsent(r.contractId(),
                             id -> contracts.findById(id).orElseThrow().toRule());
                     PriceTier tier = rule.tiers().stream().filter(t -> t.contains(r.lhv())).findFirst().orElse(null);

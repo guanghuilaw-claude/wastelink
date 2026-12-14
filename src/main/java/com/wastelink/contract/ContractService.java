@@ -125,6 +125,7 @@ public class ContractService {
         c.setStartDate(req.startDate());
         c.setEndDate(req.endDate());
         c.setRemark(req.remark());
+        c.setUnsampledUnitPrice(req.unsampledUnitPrice());
         PricingRule rule = req.rule() != null ? req.rule().toRule() : initialRule(type);
         PriceTemplateService.validate(rule);
         c.applyRule(rule);
@@ -149,6 +150,7 @@ public class ContractService {
         c.setStartDate(req.startDate());
         c.setEndDate(req.endDate());
         c.setRemark(req.remark());
+        c.setUnsampledUnitPrice(req.unsampledUnitPrice());
         c.applyRule(rule);
         c.markEdited();
         return view(c, me);
@@ -303,7 +305,7 @@ public class ContractService {
         return new ContractView(c.getId(), c.getContractNo(), c.getType(), c.getType().label(), c.getTitle(),
                 c.getWasteType(), party(names.get(c.getSellerTenantId())), party(names.get(c.getBuyerTenantId())),
                 myRole(c, me), c.getStartDate(), c.getEndDate(), c.getStatus(), c.getStatus().label(), c.getRemark(),
-                RuleDto.of(rule), rule.validate(), vs, ds,
+                RuleDto.of(rule), rule.validate(), c.getUnsampledUnitPrice(), vs, ds,
                 manager && editable,
                 manager && c.getStatus() == ContractStatus.DRAFT,
                 manager && awaitingConfirmBy(c, me),

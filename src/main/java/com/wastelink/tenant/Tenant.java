@@ -32,7 +32,16 @@ public class Tenant extends BaseEntity {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private TenantStatus status = TenantStatus.ACTIVE;
+    private TenantStatus status = TenantStatus.PENDING_REVIEW;
+
+    @Column(name = "review_remark")
+    private String reviewRemark;
+
+    @Column(name = "reviewed_at")
+    private java.time.OffsetDateTime reviewedAt;
+
+    @Column(name = "reviewed_by")
+    private Long reviewedBy;
 
     protected Tenant() {
     }
@@ -59,4 +68,14 @@ public class Tenant extends BaseEntity {
     public void setAddress(String address) { this.address = address; }
     public TenantStatus getStatus() { return status; }
     public void setStatus(TenantStatus status) { this.status = status; }
+    public String getReviewRemark() { return reviewRemark; }
+    public java.time.OffsetDateTime getReviewedAt() { return reviewedAt; }
+
+    /** 平台审核结果。 */
+    public void review(boolean approved, String remark, Long adminUserId) {
+        this.status = approved ? TenantStatus.ACTIVE : TenantStatus.REJECTED;
+        this.reviewRemark = remark;
+        this.reviewedAt = java.time.OffsetDateTime.now();
+        this.reviewedBy = adminUserId;
+    }
 }

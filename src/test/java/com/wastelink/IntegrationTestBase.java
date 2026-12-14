@@ -74,7 +74,8 @@ public abstract class IntegrationTestBase {
         return "91440300" + n;
     }
 
-    protected Session register(String type, String name) throws Exception {
+    /** 只提交注册，不审核。返回 [账号, 企业 id]。 */
+    protected Object[] submitRegistration(String type, String name) throws Exception {
         String username = "u" + uniq();
         Resp r = post("/api/auth/register", null, Map.of(
                 "companyName", name,
@@ -87,8 +88,21 @@ public abstract class IntegrationTestBase {
         if (r.status() != 201) {
             throw new IllegalStateException("注册失败: " + r.body());
         }
+        return new Object[] {username, r.get("tenantId").asLong()};
+    }
+
+    /** 注册 → 平台审核通过 → 登录。 */
+    protected Session register(String type, String name) throws Exception {
+        Object[] reg = submitRegistration(type, name);
+        String username = (String) reg[0];
+        long tenantId = (Long) reg[1];
+        Resp ok = post("/api/platform/tenants/" + tenantId + "/approve", adminToken(), null);
+        if (ok.status() != 200) {
+            throw new IllegalStateException("审核失败: " + ok.body());
+        }
+        Resp r = post("/api/auth/login", null, Map.of("username", username, "password", "password123"));
         JsonNode p = r.get("profile");
-        return new Session(r.get("token").asString(), p.get("tenantId").asLong(), p.get("userId").asLong(), username);
+        return new Session(r.get("token").asString(), tenantId, p.get("userId").asLong(), username);
     }
 
     protected String login(String username, String password) throws Exception {
@@ -99,8 +113,13 @@ public abstract class IntegrationTestBase {
         return r.get("token").asString();
     }
 
+    private static String cachedAdminToken;
+
     protected String adminToken() throws Exception {
-        return login("admin", "admin-password-123");
+        if (cachedAdminToken == null) {
+            cachedAdminToken = login("admin", "admin-password-123");
+        }
+        return cachedAdminToken;
     }
 
     protected Resp get(String url, String token) throws Exception {

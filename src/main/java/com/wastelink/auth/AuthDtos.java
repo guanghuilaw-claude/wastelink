@@ -37,6 +37,10 @@ public final class AuthDtos {
                           Long tenantId, String tenantName, TenantType tenantType, String tenantTypeLabel) {
     }
 
+    /** 注册结果：提交成功，等待平台审核。 */
+    public record RegisterResponse(Long tenantId, String status, String message) {
+    }
+
     public record LoginResponse(String token, Instant expiresAt, Profile profile) {
     }
 

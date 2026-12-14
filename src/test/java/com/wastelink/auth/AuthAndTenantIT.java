@@ -24,6 +24,39 @@ class AuthAndTenantIT extends IntegrationTestBase {
     }
 
     @Test
+    void registrationNeedsPlatformReview() throws Exception {
+        Object[] reg = submitRegistration("SUPPLIER", "待审核造纸厂");
+        String username = (String) reg[0];
+        long tenantId = (Long) reg[1];
+
+        Resp pending = post("/api/auth/login", null, Map.of("username", username, "password", "password123"));
+        assertThat(pending.status()).isEqualTo(403);
+        assertThat(pending.get("message").asString()).isEqualTo("企业资料正在等待平台审核，审核通过后即可登录");
+
+        // 待审核企业不出现在合作方目录
+        Session other = register("SERVICE_PROVIDER", "查目录的供应链");
+        assertThat(get("/api/partners?keyword=待审核造纸厂", other.token()).body().size()).isZero();
+
+        String admin = adminToken();
+        Resp queue = get("/api/platform/tenants?status=PENDING_REVIEW", admin);
+        assertThat(queue.get("items").toString()).contains("待审核造纸厂", "待平台审核");
+
+        Resp rejected = post("/api/platform/tenants/" + tenantId + "/reject", admin, Map.of("reason", "营业执照不清晰"));
+        assertThat(rejected.get("status").asString()).isEqualTo("REJECTED");
+        Resp denied = post("/api/auth/login", null, Map.of("username", username, "password", "password123"));
+        assertThat(denied.get("message").asString()).contains("未通过平台审核：营业执照不清晰");
+
+        // 补材料后平台复核通过
+        assertThat(post("/api/platform/tenants/" + tenantId + "/approve", admin, Map.of("remark", "已补充材料"))
+                .get("status").asString()).isEqualTo("ACTIVE");
+        assertThat(login(username, "password123")).isNotBlank();
+        assertThat(get("/api/partners?keyword=待审核造纸厂", other.token()).body().size()).isEqualTo(1);
+
+        // 只有平台管理员能审核
+        assertThat(post("/api/platform/tenants/" + tenantId + "/approve", other.token(), null).status()).isEqualTo(403);
+    }
+
+    @Test
     void wrongPasswordIsRejected() throws Exception {
         Session s = register("SUPPLIER", "某造纸厂");
         Resp r = post("/api/auth/login", null, Map.of("username", s.username(), "password", "wrong-pass"));

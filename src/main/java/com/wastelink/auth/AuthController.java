@@ -29,7 +29,7 @@ public class AuthController {
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public LoginResponse register(@Valid @RequestBody RegisterRequest req) {
+    public AuthDtos.RegisterResponse register(@Valid @RequestBody RegisterRequest req) {
         return authService.register(req);
     }
 
