@@ -1,43 +1,62 @@
 <template>
   <view v-if="s" class="page" :class="{ 'has-bar': canConfirm }">
+    <!-- 结算卡：整页唯一一处品牌色大面积使用 -->
     <view class="hero">
-      <view class="small muted">结算金额</view>
-      <view class="figure num">{{ money(s.totalAmount) }}<text class="figure-u">元</text></view>
-      <view class="hero-tags">
-        <text class="tag" :class="tone[s.status]">{{ s.statusLabel }}</text>
-        <text v-if="s.negotiationCount" class="tag warn">{{ s.negotiationCount }} 车待议价</text>
+      <view class="hero-top">
+        <view class="hero-name">{{ s.contractName }}</view>
+        <view class="hero-st">{{ s.statusLabel }}</view>
+      </view>
+      <view class="hero-k">结算金额（元）</view>
+      <view class="hero-v num">{{ money(s.totalAmount) }}</view>
+      <view class="hero-foot num">
+        <view><view class="hero-fk">期间</view>{{ s.periodStart.slice(5) }} 至 {{ s.periodEnd.slice(5) }}</view>
+        <view><view class="hero-fk">计价重量</view>{{ ton(s.settledWeight) }} 吨</view>
+        <view><view class="hero-fk">车次</view>{{ s.items.length }}</view>
       </view>
     </view>
 
+    <view class="sect"><view class="sect-t">双方确认</view></view>
     <view class="group">
-      <view class="cell"><text class="cell-label">合同</text><view class="cell-value">{{ s.contractName }}</view></view>
-      <view class="cell"><text class="cell-label">卖方</text><view class="cell-value">{{ s.sellerName }}</view><text class="tag" :class="s.sellerConfirmed ? 'ok' : 'warn'">{{ s.sellerConfirmed ? '已确认' : '待确认' }}</text></view>
-      <view class="cell"><text class="cell-label">买方</text><view class="cell-value">{{ s.buyerName }}</view><text class="tag" :class="s.buyerConfirmed ? 'ok' : 'warn'">{{ s.buyerConfirmed ? '已确认' : '待确认' }}</text></view>
-      <view class="cell"><text class="cell-label">期间</text><view class="cell-value num nowrap">{{ s.periodStart }} 至 {{ s.periodEnd }}</view></view>
-      <view class="cell"><text class="cell-label">净重 / 计价</text><view class="cell-value num">{{ ton(s.totalNetWeight) }} / {{ ton(s.settledWeight) }} 吨</view></view>
-      <view class="cell"><text class="cell-label">结算单号</text><view class="cell-value num">{{ s.settlementNo }}</view></view>
-    </view>
-
-    <view class="section-title">明细（{{ s.items.length }} 车）</view>
-    <view class="group">
-      <view v-for="i in s.items" :key="i.id" class="cell item">
-        <view class="cell-main">
-          <view class="cell-title">{{ i.plateNo }}</view>
-          <view class="cell-sub">{{ i.ticketNo }} · {{ shortDt(i.weighedAt) }}</view>
-          <view class="cell-sub">{{ ton(i.netWeight) }} 吨 · {{ i.calorificValue }} 大卡 · 含水 {{ i.moisture }}%</view>
-          <view class="cell-sub">
-            {{ i.tierLabel || '—' }} 档 · {{ i.unitPrice === null || i.unitPrice === undefined ? '单价待议' : money(i.unitPrice) + ' 元/吨' }}<text v-if="Number(i.deductionRate)">（已降 {{ Math.round(i.deductionRate * 100) }}%）</text>
-          </view>
-          <view v-if="i.note" class="cell-sub">{{ i.note }}</view>
-        </view>
-        <view class="cell-right">
-          <view class="strong num">{{ money(i.amount) }}</view>
-          <text class="tag" :class="RESULT[i.result].tone">{{ RESULT[i.result].text }}</text>
-        </view>
+      <view class="cell has-tile">
+        <view class="tile" :class="s.sellerConfirmed ? 'green' : 'gray'"><image src="/static/glyph/check.png" /></view>
+        <view class="cell-main"><view class="cell-title">{{ s.sellerName }}</view><view class="cell-sub">卖方</view></view>
+        <text class="st" :class="s.sellerConfirmed ? 'ok' : 'warn'">{{ s.sellerConfirmed ? '已确认' : '待确认' }}</text>
+      </view>
+      <view class="cell has-tile">
+        <view class="tile" :class="s.buyerConfirmed ? 'green' : 'gray'"><image src="/static/glyph/check.png" /></view>
+        <view class="cell-main"><view class="cell-title">{{ s.buyerName }}</view><view class="cell-sub">买方</view></view>
+        <text class="st" :class="s.buyerConfirmed ? 'ok' : 'warn'">{{ s.buyerConfirmed ? '已确认' : '待确认' }}</text>
       </view>
     </view>
     <view v-if="s.negotiationCount" class="footnote">有 {{ s.negotiationCount }} 车落在“双方议定”档，请在网页端填写议定价后再确认。</view>
     <view v-else-if="s.awaitingMyConfirmation && !r.isManager" class="footnote">这张结算单等待你方确认，需要负责人或主管账号操作。</view>
+
+    <view class="sect">
+      <view class="sect-t">明细</view>
+      <view class="sect-r num">净重 {{ ton(s.totalNetWeight) }} 吨</view>
+    </view>
+    <view class="group">
+      <view v-for="i in s.items" :key="i.id" class="cell item">
+        <view class="cell-main">
+          <view class="row1">
+            <text class="plate">{{ i.plateNo }}</text>
+            <text class="amt">{{ money(i.amount) }}</text>
+          </view>
+          <view class="cell-sub num">{{ shortDt(i.weighedAt) }} · {{ ton(i.netWeight) }} 吨 · {{ i.calorificValue }} 大卡 · 含水 {{ i.moisture }}%</view>
+          <view class="cell-sub num">
+            {{ i.tierLabel || '—' }} 档 · {{ i.unitPrice === null || i.unitPrice === undefined ? '单价待议' : money(i.unitPrice) + ' 元/吨' }}
+          </view>
+          <view v-if="Number(i.deductionRate)" class="st warn">含水超标，单价已降 {{ Math.round(i.deductionRate * 100) }}%</view>
+          <view v-if="i.result !== 'PRICED'" class="st" :class="RESULT[i.result].tone">{{ RESULT[i.result].text }}<text v-if="i.note">：{{ i.note }}</text></view>
+        </view>
+      </view>
+    </view>
+
+    <view class="sect"><view class="sect-t">信息</view></view>
+    <view class="group">
+      <view class="cell"><text class="cell-label">结算单号</text><view class="cell-value num">{{ s.settlementNo }}</view></view>
+      <view class="cell"><text class="cell-label">期间</text><view class="cell-value num nowrap">{{ s.periodStart }} 至 {{ s.periodEnd }}</view></view>
+    </view>
 
     <view v-if="canConfirm" class="bar">
       <button class="btn" hover-class="btn-hover" :disabled="busy" @tap="confirm">确认结算单</button>
@@ -50,7 +69,7 @@ import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { api } from '../../utils/api'
 import { roles } from '../../utils/session'
-import { money, ton, shortDt, STATUS_TONE as tone, RESULT } from '../../utils/format'
+import { money, ton, shortDt, RESULT } from '../../utils/format'
 
 const s = ref(null)
 const r = roles()
@@ -80,10 +99,16 @@ function confirm() {
 </script>
 
 <style>
-.hero { text-align: center; padding: 20px 0 18px; }
-.figure { font-size: 40px; font-weight: 700; letter-spacing: -1px; margin-top: 4px; }
-.figure-u { font-size: 17px; font-weight: 400; color: var(--label-2); margin-left: 4px; }
-.hero-tags { display: flex; justify-content: center; gap: 6px; margin-top: 8px; }
+.hero { margin-top: 8px; border-radius: 20px; padding: 18px 18px 16px; color: #fff; background: linear-gradient(160deg, var(--hero) 0%, var(--hero-2) 100%); box-shadow: 0 10px 28px -12px rgba(15, 80, 45, 0.55); }
+.hero-top { display: flex; align-items: center; gap: 10px; }
+.hero-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; opacity: 0.92; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-st { flex: none; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 10px; background: rgba(255, 255, 255, 0.2); }
+.hero-k { font-size: 13px; opacity: 0.75; margin-top: 22px; }
+.hero-v { font-size: 38px; font-weight: 700; letter-spacing: -1px; line-height: 1.15; margin-top: 2px; }
+.hero-foot { display: flex; justify-content: space-between; margin-top: 20px; padding-top: 12px; border-top: 0.5px solid rgba(255, 255, 255, 0.25); font-size: 15px; font-weight: 600; }
+.hero-fk { font-size: 12px; font-weight: 400; opacity: 0.75; margin-bottom: 2px; }
+.row1 { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.plate { font-size: 17px; font-weight: 600; letter-spacing: 0.5px; }
+.item .cell-sub { white-space: normal; }
 .cell-label { flex: none; }
-.item .cell-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 </style>

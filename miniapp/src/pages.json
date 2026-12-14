@@ -1,16 +1,16 @@
 {
   "pages": [
     { "path": "pages/login/login", "style": { "navigationStyle": "custom" } },
-    { "path": "pages/home/home", "style": { "navigationBarTitleText": "首页", "enablePullDownRefresh": true } },
-    { "path": "pages/contracts/list", "style": { "navigationBarTitleText": "合同", "enablePullDownRefresh": true } },
+    { "path": "pages/home/home", "style": { "navigationBarTitleText": "", "enablePullDownRefresh": true } },
+    { "path": "pages/contracts/list", "style": { "navigationBarTitleText": "", "enablePullDownRefresh": true } },
     { "path": "pages/contracts/detail", "style": { "navigationBarTitleText": "合同详情" } },
-    { "path": "pages/tickets/list", "style": { "navigationBarTitleText": "磅单", "enablePullDownRefresh": true } },
+    { "path": "pages/tickets/list", "style": { "navigationBarTitleText": "", "enablePullDownRefresh": true } },
     { "path": "pages/tickets/form", "style": { "navigationBarTitleText": "录入磅单" } },
     { "path": "pages/reports/list", "style": { "navigationBarTitleText": "检测报告", "enablePullDownRefresh": true } },
     { "path": "pages/reports/upload", "style": { "navigationBarTitleText": "上传检测报告" } },
-    { "path": "pages/settlements/list", "style": { "navigationBarTitleText": "结算", "enablePullDownRefresh": true } },
+    { "path": "pages/settlements/list", "style": { "navigationBarTitleText": "", "enablePullDownRefresh": true } },
     { "path": "pages/settlements/detail", "style": { "navigationBarTitleText": "结算单" } },
-    { "path": "pages/me/me", "style": { "navigationBarTitleText": "我的" } }
+    { "path": "pages/me/me", "style": { "navigationBarTitleText": "" } }
   ],
   "globalStyle": {
     "navigationBarBackgroundColor": "@navBg",

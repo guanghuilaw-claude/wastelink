@@ -28,6 +28,8 @@ page {
   --warn: #8a4b00; --warn-bg: #fff1dc;
   --bad: #b3261e; --bad-bg: #fde7e5;
   --danger: #d70015;
+  --sys-green: #34c759; --sys-blue: #007aff; --sys-orange: #ff9500; --sys-indigo: #5856d6; --sys-teal: #30b0c7; --sys-gray: #8e8e93;
+  --hero: #1a7f4b; --hero-2: #146a3e;
   background: var(--bg);
   color: var(--label);
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
@@ -51,6 +53,8 @@ page {
     --warn: #ffb340; --warn-bg: #3a2a10;
     --bad: #ff7a70; --bad-bg: #3b1715;
     --danger: #ff453a;
+    --sys-green: #30d158; --sys-blue: #0a84ff; --sys-orange: #ff9f0a; --sys-indigo: #5e5ce6; --sys-teal: #40c8e0; --sys-gray: #8e8e93;
+    --hero: #17663e; --hero-2: #0f4d2e;
   }
 }
 
@@ -131,4 +135,54 @@ button::after { border: none; }
 /* 搜索框 */
 .search { display: flex; align-items: center; height: 36px; padding: 0 10px; border-radius: 10px; background: var(--fill); margin: 8px 0; }
 .search input { flex: 1; font-size: 17px; background: transparent; }
+
+/* ===== 大标题页头（标签页用；上滑后标题收进导航栏） ===== */
+.hd { padding: 4px 4px 14px; }
+.hd-eyebrow { font-size: 13px; font-weight: 600; color: var(--label-2); letter-spacing: 0.2px; }
+.hd-title { font-size: 32px; font-weight: 700; letter-spacing: -0.6px; line-height: 1.2; margin-top: 2px; }
+.hd-sub { font-size: 15px; color: var(--label-2); margin-top: 4px; }
+
+/* 分组标题（钱包风格：左标题，右汇总） */
+.sect { display: flex; align-items: baseline; justify-content: space-between; margin: 26px 4px 8px; }
+.sect-t { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+.sect-r { font-size: 13px; color: var(--label-2); }
+.sect-link { font-size: 15px; color: var(--accent-text); }
+
+/* 设置页风格的彩色图标方块 */
+.tile { width: 30px; height: 30px; border-radius: 7px; flex: none; display: flex; align-items: center; justify-content: center; }
+.tile image { width: 19px; height: 19px; }
+.tile.lg { width: 40px; height: 40px; border-radius: 10px; }
+.tile.lg image { width: 24px; height: 24px; }
+.tile.green { background: var(--sys-green); } .tile.blue { background: var(--sys-blue); } .tile.orange { background: var(--sys-orange); }
+.tile.indigo { background: var(--sys-indigo); } .tile.teal { background: var(--sys-teal); } .tile.gray { background: var(--sys-gray); }
+.tile.brand { background: var(--accent); }
+.tile.soft { background: var(--fill); color: var(--label); font-size: 16px; font-weight: 600; }
+/* 有图标的行：分隔线从文字处开始 */
+.cell.has-tile::before { left: 58px; }
+.cell.has-lg::before { left: 68px; }
+
+/* 卡片 */
+.card { background: var(--surface); border-radius: 16px; padding: 14px 16px; }
+.metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.metric { background: var(--surface); border-radius: 16px; padding: 12px 14px 14px; }
+.metric-k { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.metric-k .dot { width: 8px; height: 8px; border-radius: 4px; }
+.metric-v { font-size: 26px; font-weight: 600; letter-spacing: -0.5px; margin-top: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.metric-u { font-size: 13px; font-weight: 500; color: var(--label-2); margin-left: 3px; letter-spacing: 0; }
+.k-green { color: var(--accent-text); } .k-green .dot { background: var(--accent-text); }
+.k-blue { color: var(--sys-blue); } .k-blue .dot { background: var(--sys-blue); }
+.k-orange { color: var(--warn); } .k-orange .dot { background: var(--sys-orange); }
+.k-indigo { color: var(--sys-indigo); } .k-indigo .dot { background: var(--sys-indigo); }
+
+/* 行尾状态文字（比胶囊标签更安静） */
+.st { font-size: 12px; font-weight: 500; color: var(--label-3); margin-top: 3px; }
+.st.ok { color: var(--ok); } .st.warn { color: var(--warn); } .st.bad { color: var(--bad); }
+.amt { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.amt-u { font-size: 13px; font-weight: 400; color: var(--label-2); margin-left: 2px; }
+
+/* 胶囊按钮（筛选） */
+.pills { display: flex; gap: 8px; align-items: center; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 16px; background: var(--surface); font-size: 14px; color: var(--label); white-space: nowrap; max-width: 220px; }
+.pill .pill-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill .caret { width: 6px; height: 6px; border-right: 1.5px solid var(--label-2); border-bottom: 1.5px solid var(--label-2); transform: rotate(45deg); margin: -3px 0 0 2px; flex: none; }
 </style>

@@ -1,9 +1,9 @@
 <template>
   <view class="login">
     <view class="top" :style="{ paddingTop: topInset + 'px' }">
-      <view class="brand">Waste<text class="brand-b">Link</text></view>
-      <view class="headline">各方协同处置固废，<br />让城市更好。</view>
-      <view class="lede">签合同、看磅单、对检测、做结算，每一吨都清清楚楚。</view>
+      <image class="app-icon" src="/static/app-icon.png" />
+      <view class="headline">欢迎使用 WasteLink</view>
+      <view class="lede">签合同、看磅单、对检测、做结算，<br />每一吨都清清楚楚。</view>
     </view>
 
     <view class="panel">
@@ -114,11 +114,10 @@ async function submitPassword() {
 
 <style>
 .login { min-height: 100vh; position: relative; overflow: hidden; background: var(--bg); display: flex; flex-direction: column; }
-.top { padding: 0 28px 24px; }
-.brand { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
-.brand-b { color: var(--accent-text); }
-.headline { font-size: 32px; font-weight: 700; line-height: 1.2; letter-spacing: -0.6px; margin-top: 28px; }
-.lede { font-size: 15px; color: var(--label-2); margin-top: 10px; line-height: 1.5; }
+.top { padding: 0 28px 24px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.app-icon { width: 76px; height: 76px; margin-top: 24px; border-radius: 17px; box-shadow: 0 8px 24px -8px rgba(20, 90, 50, 0.5); }
+.headline { font-size: 28px; font-weight: 700; line-height: 1.25; letter-spacing: -0.5px; margin-top: 22px; }
+.lede { font-size: 15px; color: var(--label-2); margin-top: 8px; line-height: 1.55; }
 .panel { position: relative; z-index: 1; margin: 28px 16px 120px; margin-top: auto; padding: 20px 16px; border-radius: 20px;
   background: rgba(255, 255, 255, 0.78); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
   box-shadow: 0 20px 50px -16px rgba(20, 70, 45, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.05); }
