@@ -1,0 +1,13 @@
+spring:
+  datasource:
+    url: ${WASTELINK_TEST_DB_URL:jdbc:postgresql://localhost:5432/wastelink_test}
+    username: wastelink
+    password: wastelink
+  flyway:
+    clean-disabled: false
+wastelink:
+  admin:
+    username: admin
+    password: admin-password-123
+  storage:
+    dir: ${java.io.tmpdir}/wastelink-test-files

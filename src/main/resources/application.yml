@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: wastelink
+  datasource:
+    url: ${WASTELINK_DB_URL:jdbc:postgresql://localhost:5432/wastelink}
+    username: ${WASTELINK_DB_USERNAME:wastelink}
+    password: ${WASTELINK_DB_PASSWORD:wastelink}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: Asia/Shanghai
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 25MB
+  jackson:
+    time-zone: Asia/Shanghai
+
+server:
+  port: ${PORT:8080}
+
+wastelink:
+  jwt:
+    # 生产环境必须通过环境变量设置一个随机长密钥
+    secret: ${WASTELINK_JWT_SECRET:dev-only-secret-change-me-0123456789abcdef}
+    ttl: ${WASTELINK_JWT_TTL:12h}
+  admin:
+    username: ${WASTELINK_ADMIN_USERNAME:}
+    password: ${WASTELINK_ADMIN_PASSWORD:}
+  storage:
+    # 检测报告等上传文件的存放目录
+    dir: ${WASTELINK_STORAGE_DIR:./data/files}
