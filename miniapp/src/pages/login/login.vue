@@ -2,7 +2,8 @@
   <view class="login">
     <view class="top" :style="{ paddingTop: topInset + 'px' }">
       <image class="app-icon" src="/static/app-icon.png" />
-      <view class="headline">欢迎使用 WasteLink</view>
+      <view class="headline">伟链</view>
+      <view class="wordmark">Waste<text class="wm-b">Link</text></view>
       <view class="lede">签合同、看磅单、对检测、做结算，<br />每一吨都清清楚楚。</view>
     </view>
 
@@ -116,8 +117,10 @@ async function submitPassword() {
 .login { min-height: 100vh; position: relative; overflow: hidden; background: var(--bg); display: flex; flex-direction: column; }
 .top { padding: 0 28px 24px; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .app-icon { width: 76px; height: 76px; margin-top: 24px; border-radius: 17px; box-shadow: 0 8px 24px -8px rgba(20, 90, 50, 0.5); }
-.headline { font-size: 28px; font-weight: 700; line-height: 1.25; letter-spacing: -0.5px; margin-top: 22px; }
-.lede { font-size: 15px; color: var(--label-2); margin-top: 8px; line-height: 1.55; }
+.headline { font-size: 32px; font-weight: 700; line-height: 1.2; letter-spacing: 2px; margin-top: 20px; }
+.wordmark { font-size: 15px; font-weight: 600; color: var(--label-2); letter-spacing: 0.3px; margin-top: 2px; }
+.wm-b { color: var(--accent-text); }
+.lede { font-size: 15px; color: var(--label-2); margin-top: 12px; line-height: 1.55; }
 .panel { position: relative; z-index: 1; margin: 28px 16px 120px; margin-top: auto; padding: 20px 16px; border-radius: 20px;
   background: rgba(255, 255, 255, 0.78); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
   box-shadow: 0 20px 50px -16px rgba(20, 70, 45, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.05); }

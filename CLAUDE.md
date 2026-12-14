@@ -1,4 +1,6 @@
-# WasteLink 项目约定
+# 伟链 WasteLink 项目约定
+
+品牌：中文名“伟链”，英文名 WasteLink（商标）。中文页面标题用“伟链”，品牌标识中英文并排（伟链 + Waste**Link**，Link 用品牌绿）。
 
 固废供应链多租户 SaaS。需求以《WasteLink 需求文档 v2.0》为准（claude.ai 上的 Claude Doc），开发计划在 `docs/开发计划.md`。
 

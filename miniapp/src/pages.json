@@ -15,7 +15,7 @@
   "globalStyle": {
     "navigationBarBackgroundColor": "@navBg",
     "navigationBarTextStyle": "@navText",
-    "navigationBarTitleText": "WasteLink",
+    "navigationBarTitleText": "伟链",
     "backgroundColor": "@bg",
     "backgroundColorTop": "@bgTop",
     "backgroundColorBottom": "@bgBottom",

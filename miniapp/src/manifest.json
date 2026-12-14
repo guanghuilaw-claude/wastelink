@@ -1,5 +1,5 @@
 {
-    "name": "WasteLink",
+    "name": "伟链",
     "appid": "",
     "description": "固废供应链协同平台",
     "versionName": "1.0.0",
@@ -20,7 +20,7 @@
         "requiredPrivateInfos": []
     },
     "h5": {
-        "title": "WasteLink",
+        "title": "伟链",
         "darkmode": true,
         "themeLocation": "theme.json",
         "router": { "mode": "hash" },

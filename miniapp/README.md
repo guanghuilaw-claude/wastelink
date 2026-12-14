@@ -1,4 +1,4 @@
-# WasteLink 微信小程序
+# 伟链 WasteLink 微信小程序
 
 uni-app（Vue 3）开发，一套代码出两个版本：
 

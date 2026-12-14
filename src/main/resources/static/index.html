@@ -3,13 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WasteLink · 固废供应链协同平台</title>
+<title>伟链 WasteLink · 固废供应链协同平台</title>
 <link rel="stylesheet" href="/css/base.css">
 <style>
   body { min-height: 100vh; display: flex; flex-direction: column; }
   header { width: 100%; max-width: 1180px; margin: 0 auto; padding: 22px 32px; display: flex; align-items: baseline; gap: 12px; position: relative; z-index: 1; }
   .logo { font-size: 19px; font-weight: 700; letter-spacing: -.02em; }
-  .logo b { color: var(--accent-text); }
+  .logo { display: inline-flex; align-items: baseline; gap: 8px; }
+  .logo .en { font-size: 15px; font-weight: 600; color: var(--label-2); letter-spacing: 0; }
+  .logo b { color: var(--accent-text); font-weight: 600; }
 
   /* 首屏：城市森林插画铺在下半部分，登录卡片浮在上面 */
   .stage { position: relative; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -63,7 +65,7 @@
 </style>
 </head>
 <body>
-<header><span class="logo">Waste<b>Link</b></span><span class="muted small">固废供应链协同平台</span></header>
+<header><span class="logo"><span class="cn">伟链</span><span class="en">Waste<b>Link</b></span></span><span class="muted small">固废供应链协同平台</span></header>
 <div class="stage">
 <img class="scene" src="/img/city-forest.svg" alt="" aria-hidden="true">
 <main>
@@ -88,7 +90,7 @@
     <p class="foot">还没有账号？<a href="/register.html">注册企业</a></p>
   </section>
 </main>
-<footer>© WasteLink</footer>
+<footer>© 伟链 WasteLink</footer>
 </div>
 <script src="/js/api.js"></script>
 <script>
