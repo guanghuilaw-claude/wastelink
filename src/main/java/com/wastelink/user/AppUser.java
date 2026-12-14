@@ -25,4 +25,7 @@ public class AppUser extends BaseEntity {
     private UserRole role;
     private boolean enabled = true;
     private Instant lastLoginAt;
+    /** 绑定的微信小程序 openid；不对外返回 */
+    private String wxOpenid;
+    private Instant wxBoundAt;
 }

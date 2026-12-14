@@ -17,6 +17,7 @@ import java.util.Optional;
 
 @Service
 public class JwtService {
+    private static final String BIND_TICKET = "wx-bind";
     private final SecretKey key;
     private final Duration ttl;
 
@@ -42,9 +43,29 @@ public class JwtService {
         return b.signWith(key).compact();
     }
 
+    /** 微信绑定凭证：未绑定的微信用户凭它在 10 分钟内完成账号绑定。不能当登录令牌用。 */
+    public String issueBindTicket(String openid) {
+        Instant now = Instant.now();
+        return Jwts.builder().subject(openid).claim("typ", BIND_TICKET)
+                .issuedAt(Date.from(now)).expiration(Date.from(now.plus(Duration.ofMinutes(10))))
+                .signWith(key).compact();
+    }
+
+    public Optional<String> parseBindTicket(String ticket) {
+        try {
+            Claims c = Jwts.parser().verifyWith(key).build().parseSignedClaims(ticket).getPayload();
+            return BIND_TICKET.equals(c.get("typ", String.class)) ? Optional.of(c.getSubject()) : Optional.empty();
+        } catch (JwtException | IllegalArgumentException e) {
+            return Optional.empty();
+        }
+    }
+
     public Optional<CurrentUser> parse(String token) {
         try {
             Claims c = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+            if (c.get("typ") != null || c.get("role") == null) {
+                return Optional.empty();
+            }
             Number tid = c.get("tid", Number.class);
             String ttype = c.get("ttype", String.class);
             return Optional.of(new CurrentUser(

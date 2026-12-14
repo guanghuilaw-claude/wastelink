@@ -3,7 +3,7 @@
 连接产废方（供应端）、收运方（供应链服务企业）和处置利用终端（垃圾焚烧厂）的多租户 SaaS。
 依据《WasteLink 需求文档 v2.0》开发，开发计划见 [docs/开发计划.md](docs/开发计划.md)。
 
-技术栈：Java 21 · Spring Boot 3.4 · PostgreSQL 16 · Flyway · 前端为静态页面（由 Spring Boot 直接提供）。
+技术栈：Java 21 · Spring Boot 3.4 · PostgreSQL 16 · Flyway · 网页端为静态页面（由 Spring Boot 直接提供）· 微信小程序用 uni-app（Vue 3），在 [miniapp/](miniapp/README.md)。
 
 ## 已实现功能
 
@@ -19,6 +19,7 @@
 | 结算 | 按合同和期间生成；热值分档、含水率扣减自动计价；“双方议定”档填写议定价；双方确认；待确认的可作废 |
 | 统计报表 | 本月概览；按对方企业 / 月份 / 热值档位汇总吨数和金额 |
 | 平台管理 | 企业列表、启用 / 停用企业（立即生效）、维护默认价格模板 |
+| 微信小程序 | 微信一键登录（首次绑定平台账号）；首页待办、合同、磅单、检测报告、结算、我的；焚烧厂手机录入磅单；拍照上传检测报告；手机上确认合同和结算单。见 [miniapp/README.md](miniapp/README.md) |
 
 ## 计价规则（需求文档第 6 节）
 
@@ -67,6 +68,8 @@ docker compose up -d --build
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 首次启动时创建的平台管理员 | `admin` / 空（不创建） |
 | `REPORT_DIR` | 检测报告文件目录 | `./data/reports` |
 | `SERVER_PORT` | 端口 | 8080 |
+| `WX_APPID` / `WX_SECRET` | 微信小程序 AppID、AppSecret（小程序后台 → 开发管理 → 开发设置） | 空（小程序不能用微信登录，只能账号密码登录） |
+| `WX_MOCK` | 只用于开发测试：不调微信接口 | `false` |
 
 ### 大客户私有部署
 
@@ -88,12 +91,13 @@ mvn verify      # 另跑端到端集成测试，需要本机 PostgreSQL 的 wast
 | 路径 | 用途 |
 | --- | --- |
 | `POST /api/auth/register`、`/login`；`GET /me`；`POST /password` | 注册、登录、当前账号、改密码 |
+| `POST /api/auth/wx-login`、`/wx-bind`、`/wx-unbind` | 小程序微信登录、绑定账号、解除绑定 |
 | `/api/users` | 企业内账号管理 |
 | `/api/tenants/me`、`/directory` | 本企业资料、企业名录（签合同选对方） |
 | `/api/contracts` | 合同：列表、新建、修改、`/confirm`、`/terminate`、`/fleet` |
 | `/api/fleet/vehicles`、`/drivers` | 车辆、司机 |
 | `/api/tickets` | 地磅单；`/import` CSV 导入；`/{id}/source-contract` 关联收购合同 |
-| `/api/quality-reports` | 检测报告：上传、`/review` 确认或退回、`/tickets` 关联磅单、`/file` 下载 |
+| `/api/quality-reports` | 检测报告：上传、`/mp` 小程序拍照上传、`/review` 确认或退回、`/tickets` 关联磅单、`/file` 下载 |
 | `/api/settlements` | 结算：生成、`/items/{id}/price` 议定价、`/confirm`、`/cancel` |
 | `/api/pricing/default-template`、`/trial` | 查看默认价、试算 |
 | `/api/stats/overview`、`/settlement` | 统计 |
@@ -111,4 +115,5 @@ src/main/java/com/wastelink/
 src/main/resources/
   db/migration/ Flyway 迁移脚本
   static/       官网、工作台（app.html）、平台管理（admin.html）
+miniapp/        微信小程序（uni-app + Vue 3），说明见 miniapp/README.md
 ```

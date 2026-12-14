@@ -374,4 +374,60 @@ class BusinessFlowIT {
         ok(post("/api/admin/tenants/" + supplierId + "/status"), admin, Map.of("status", "ACTIVE"));
         ok(get("/api/contracts"), supplier, null);
     }
+
+    @Test
+    @Order(12)
+    void 微信小程序_绑定账号后一键登录() throws Exception {
+        // 未绑定：拿到绑定凭证；绑定凭证不能当登录令牌用
+        JsonNode r = ok(post("/api/auth/wx-login"), null, Map.of("code", "plant-phone"));
+        assertThat(r.get("bound").asBoolean()).isFalse();
+        String ticket = r.get("bindTicket").asText();
+        call(get("/api/contracts"), ticket, null, 401);
+
+        // 密码错误不能绑定；平台管理员不能绑定
+        call(post("/api/auth/wx-bind"), null, Map.of("bindTicket", ticket, "username", "plant1", "password", "bad"), 401);
+        call(post("/api/auth/wx-bind"), null, Map.of("bindTicket", ticket, "username", "admin", "password", "admin-test-pass"), 400);
+        call(post("/api/auth/wx-bind"), null, Map.of("bindTicket", "x.y.z", "username", "plant1", "password", "password123"), 400);
+
+        JsonNode b = ok(post("/api/auth/wx-bind"), null, Map.of("bindTicket", ticket, "username", "plant1", "password", "password123"));
+        String mpToken = b.get("token").asText();
+        assertThat(b.at("/account/wxBound").asBoolean()).isTrue();
+        assertThat(ok(get("/api/auth/me"), mpToken, null).get("wxBound").asBoolean()).isTrue();
+
+        // 再次进入小程序：直接登录
+        r = ok(post("/api/auth/wx-login"), null, Map.of("code", "plant-phone"));
+        assertThat(r.get("bound").asBoolean()).isTrue();
+        assertThat(r.at("/login/account/username").asText()).isEqualTo("plant1");
+        assertThat(r.path("bindTicket").asText(null)).as("已绑定的微信不再发绑定凭证").isNull();
+
+        // 同一个微信不能同时绑定两个账号：凭证拿到后被 chain1 先绑了，plant1 再用就冲突
+        String shared = bindTicketFor("shared-phone");
+        ok(post("/api/auth/wx-bind"), null, Map.of("bindTicket", shared, "username", "chain1", "password", "password123"));
+        call(post("/api/auth/wx-bind"), null, Map.of("bindTicket", shared, "username", "plant1", "password", "password123"), 409);
+
+        // 账号换绑到新微信后，旧微信不能再登录
+        ok(post("/api/auth/wx-bind"), null, Map.of("bindTicket", bindTicketFor("plant-phone-2"), "username", "plant1", "password", "password123"));
+        assertThat(ok(post("/api/auth/wx-login"), null, Map.of("code", "plant-phone")).get("bound").asBoolean()).isFalse();
+        assertThat(ok(post("/api/auth/wx-login"), null, Map.of("code", "plant-phone-2")).at("/login/account/username").asText())
+                .isEqualTo("plant1");
+
+        // 小程序拍照上传检测报告：data 为 JSON 字符串字段
+        JsonNode rep = ok(multipart("/api/quality-reports/mp")
+                .file(new MockMultipartFile("file", "photo.jpg", "image/jpeg", new byte[]{(byte) 0xFF, (byte) 0xD8, 1}))
+                .param("data", om.writeValueAsString(Map.of("reportNo", "JC-MP-1", "contractId", supplyContract,
+                        "labName", "某检测中心", "reportedOn", "2026-12-13", "calorificValue", 3100, "moisture", 41))),
+                mpToken, null);
+        assertThat(rep.get("status").asText()).isEqualTo("CONFIRMED");
+        assertThat(rep.get("hasFile").asBoolean()).isTrue();
+        call(multipart("/api/quality-reports/mp").file(new MockMultipartFile("file", "p.jpg", "image/jpeg", new byte[]{1}))
+                .param("data", "{\"reportNo\":\"JC-MP-2\"}"), mpToken, null, 400);
+
+        // 解除绑定
+        ok(post("/api/auth/wx-unbind"), mpToken, null);
+        assertThat(ok(get("/api/auth/me"), mpToken, null).get("wxBound").asBoolean()).isFalse();
+    }
+
+    String bindTicketFor(String code) throws Exception {
+        return ok(post("/api/auth/wx-login"), null, Map.of("code", code)).get("bindTicket").asText();
+    }
 }

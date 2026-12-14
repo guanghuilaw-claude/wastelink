@@ -1,0 +1,20 @@
+{
+  "light": {
+    "navBg": "#f2f2f7", "navText": "black", "bg": "#f2f2f7", "bgTop": "#f2f2f7", "bgBottom": "#f2f2f7",
+    "tabBg": "#f9f9f9", "tabBorder": "black", "tabText": "#8e8e93", "tabSelected": "#1a7f4b",
+    "iconHome": "/static/tab/home.png", "iconHomeOn": "/static/tab/home-on.png",
+    "iconContracts": "/static/tab/contracts.png", "iconContractsOn": "/static/tab/contracts-on.png",
+    "iconTickets": "/static/tab/tickets.png", "iconTicketsOn": "/static/tab/tickets-on.png",
+    "iconSettlements": "/static/tab/settlements.png", "iconSettlementsOn": "/static/tab/settlements-on.png",
+    "iconMe": "/static/tab/me.png", "iconMeOn": "/static/tab/me-on.png"
+  },
+  "dark": {
+    "navBg": "#000000", "navText": "white", "bg": "#000000", "bgTop": "#000000", "bgBottom": "#000000",
+    "tabBg": "#121212", "tabBorder": "white", "tabText": "#8e8e93", "tabSelected": "#4cd787",
+    "iconHome": "/static/tab/home.png", "iconHomeOn": "/static/tab/home-on-dark.png",
+    "iconContracts": "/static/tab/contracts.png", "iconContractsOn": "/static/tab/contracts-on-dark.png",
+    "iconTickets": "/static/tab/tickets.png", "iconTicketsOn": "/static/tab/tickets-on-dark.png",
+    "iconSettlements": "/static/tab/settlements.png", "iconSettlementsOn": "/static/tab/settlements-on-dark.png",
+    "iconMe": "/static/tab/me.png", "iconMeOn": "/static/tab/me-on-dark.png"
+  }
+}

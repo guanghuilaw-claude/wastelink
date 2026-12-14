@@ -29,6 +29,22 @@ public class AuthController {
         return ApiResponse.ok(auth.login(req));
     }
 
+    @PostMapping("/wx-login")
+    public ApiResponse<UserDtos.WxLoginResponse> wxLogin(@Valid @RequestBody UserDtos.WxLoginRequest req) {
+        return ApiResponse.ok(auth.wxLogin(req));
+    }
+
+    @PostMapping("/wx-bind")
+    public ApiResponse<UserDtos.LoginResponse> wxBind(@Valid @RequestBody UserDtos.WxBindRequest req) {
+        return ApiResponse.ok(auth.wxBind(req));
+    }
+
+    @PostMapping("/wx-unbind")
+    public ApiResponse<Void> wxUnbind() {
+        auth.wxUnbind(SecurityUtils.current().userId());
+        return ApiResponse.ok();
+    }
+
     @GetMapping("/me")
     public ApiResponse<UserDtos.AccountInfo> me() {
         return ApiResponse.ok(auth.me(SecurityUtils.current().userId()));

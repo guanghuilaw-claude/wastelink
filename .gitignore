@@ -3,3 +3,6 @@ data/
 .idea/
 *.iml
 .env
+miniapp/node_modules/
+miniapp/dist/
+miniapp/.env*.local

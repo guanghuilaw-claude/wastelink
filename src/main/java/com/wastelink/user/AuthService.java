@@ -6,6 +6,7 @@ import com.wastelink.security.CurrentUser;
 import com.wastelink.security.JwtService;
 import com.wastelink.tenant.Tenant;
 import com.wastelink.tenant.TenantRepository;
+import com.wastelink.wechat.WechatClient;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -19,8 +20,11 @@ public class AuthService {
     private final TenantRepository tenants;
     private final PasswordEncoder encoder;
     private final JwtService jwt;
+    private final WechatClient wechat;
 
-    public AuthService(AppUserRepository users, TenantRepository tenants, PasswordEncoder encoder, JwtService jwt) {
+    public AuthService(AppUserRepository users, TenantRepository tenants, PasswordEncoder encoder, JwtService jwt,
+                       WechatClient wechat) {
+        this.wechat = wechat;
         this.users = users;
         this.tenants = tenants;
         this.encoder = encoder;
@@ -59,21 +63,74 @@ public class AuthService {
 
     @Transactional
     public UserDtos.LoginResponse login(UserDtos.LoginRequest req) {
-        AppUser u = users.findByUsername(req.username().trim())
-                .filter(x -> encoder.matches(req.password(), x.getPasswordHash()))
+        AppUser u = checkPassword(req.username(), req.password());
+        Tenant t = activeTenant(u);
+        u.setLastLoginAt(Instant.now());
+        return token(u, t);
+    }
+
+    /** 小程序登录：微信已绑定账号则直接登录，否则返回绑定凭证。 */
+    @Transactional
+    public UserDtos.WxLoginResponse wxLogin(UserDtos.WxLoginRequest req) {
+        String openid = wechat.openid(req.code());
+        var bound = users.findByWxOpenid(openid);
+        if (bound.isEmpty()) {
+            return new UserDtos.WxLoginResponse(false, null, jwt.issueBindTicket(openid));
+        }
+        AppUser u = bound.get();
+        Tenant t = activeTenant(u);
+        u.setLastLoginAt(Instant.now());
+        return new UserDtos.WxLoginResponse(true, token(u, t), null);
+    }
+
+    /** 用账号密码把当前微信绑定到账号；该账号原来绑定的微信会被替换。 */
+    @Transactional
+    public UserDtos.LoginResponse wxBind(UserDtos.WxBindRequest req) {
+        String openid = jwt.parseBindTicket(req.bindTicket())
+                .orElseThrow(() -> BizException.badRequest("绑定已过期，请重新进入小程序"));
+        AppUser u = checkPassword(req.username(), req.password());
+        if (u.getTenantId() == null) {
+            throw BizException.badRequest("平台管理员请使用网页端登录");
+        }
+        Tenant t = activeTenant(u);
+        users.findByWxOpenid(openid).filter(x -> !x.getId().equals(u.getId())).ifPresent(other -> {
+            throw BizException.conflict("这个微信已绑定其他账号，请先在小程序“我的”里解除绑定");
+        });
+        u.setWxOpenid(openid);
+        u.setWxBoundAt(Instant.now());
+        u.setLastLoginAt(Instant.now());
+        return token(u, t);
+    }
+
+    @Transactional
+    public void wxUnbind(Long userId) {
+        AppUser u = users.findById(userId).orElseThrow(() -> BizException.notFound("账号"));
+        u.setWxOpenid(null);
+        u.setWxBoundAt(null);
+    }
+
+    private AppUser checkPassword(String username, String password) {
+        AppUser u = users.findByUsername(username.trim())
+                .filter(x -> encoder.matches(password, x.getPasswordHash()))
                 .orElseThrow(() -> new BadCredentialsException("用户名或密码错误"));
         if (!u.isEnabled()) {
             throw new BadCredentialsException("账号已停用，请联系企业负责人");
         }
-        Tenant t = null;
-        if (u.getTenantId() != null) {
-            t = tenants.findById(u.getTenantId()).orElseThrow();
-            if (t.getStatus() != Tenant.Status.ACTIVE) {
-                throw new BadCredentialsException("企业已停用，请联系平台");
-            }
+        return u;
+    }
+
+    private Tenant activeTenant(AppUser u) {
+        if (!u.isEnabled()) {
+            throw new BadCredentialsException("账号已停用，请联系企业负责人");
         }
-        u.setLastLoginAt(Instant.now());
-        return token(u, t);
+        if (u.getTenantId() == null) {
+            return null;
+        }
+        Tenant t = tenants.findById(u.getTenantId()).orElseThrow();
+        if (t.getStatus() != Tenant.Status.ACTIVE) {
+            throw new BadCredentialsException("企业已停用，请联系平台");
+        }
+        return t;
     }
 
     @Transactional(readOnly = true)
@@ -101,6 +158,6 @@ public class AuthService {
     private static UserDtos.AccountInfo info(AppUser u, Tenant t) {
         return new UserDtos.AccountInfo(u.getId(), u.getUsername(), u.getDisplayName(), u.getRole(),
                 u.getRole().label(), t == null ? null : t.getId(), t == null ? null : t.getName(),
-                t == null ? null : t.getType(), t == null ? null : t.getType().label());
+                t == null ? null : t.getType(), t == null ? null : t.getType().label(), u.getWxOpenid() != null);
     }
 }

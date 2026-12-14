@@ -1,0 +1,37 @@
+{
+  "pages": [
+    { "path": "pages/login/login", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/home/home", "style": { "navigationBarTitleText": "首页", "enablePullDownRefresh": true } },
+    { "path": "pages/contracts/list", "style": { "navigationBarTitleText": "合同", "enablePullDownRefresh": true } },
+    { "path": "pages/contracts/detail", "style": { "navigationBarTitleText": "合同详情" } },
+    { "path": "pages/tickets/list", "style": { "navigationBarTitleText": "磅单", "enablePullDownRefresh": true } },
+    { "path": "pages/tickets/form", "style": { "navigationBarTitleText": "录入磅单" } },
+    { "path": "pages/reports/list", "style": { "navigationBarTitleText": "检测报告", "enablePullDownRefresh": true } },
+    { "path": "pages/reports/upload", "style": { "navigationBarTitleText": "上传检测报告" } },
+    { "path": "pages/settlements/list", "style": { "navigationBarTitleText": "结算", "enablePullDownRefresh": true } },
+    { "path": "pages/settlements/detail", "style": { "navigationBarTitleText": "结算单" } },
+    { "path": "pages/me/me", "style": { "navigationBarTitleText": "我的" } }
+  ],
+  "globalStyle": {
+    "navigationBarBackgroundColor": "@navBg",
+    "navigationBarTextStyle": "@navText",
+    "navigationBarTitleText": "WasteLink",
+    "backgroundColor": "@bg",
+    "backgroundColorTop": "@bgTop",
+    "backgroundColorBottom": "@bgBottom",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "@tabText",
+    "selectedColor": "@tabSelected",
+    "backgroundColor": "@tabBg",
+    "borderStyle": "@tabBorder",
+    "list": [
+      { "pagePath": "pages/home/home", "text": "首页", "iconPath": "@iconHome", "selectedIconPath": "@iconHomeOn" },
+      { "pagePath": "pages/contracts/list", "text": "合同", "iconPath": "@iconContracts", "selectedIconPath": "@iconContractsOn" },
+      { "pagePath": "pages/tickets/list", "text": "磅单", "iconPath": "@iconTickets", "selectedIconPath": "@iconTicketsOn" },
+      { "pagePath": "pages/settlements/list", "text": "结算", "iconPath": "@iconSettlements", "selectedIconPath": "@iconSettlementsOn" },
+      { "pagePath": "pages/me/me", "text": "我的", "iconPath": "@iconMe", "selectedIconPath": "@iconMeOn" }
+    ]
+  }
+}

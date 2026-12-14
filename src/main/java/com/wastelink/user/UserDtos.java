@@ -21,7 +21,21 @@ public final class UserDtos {
     }
 
     public record AccountInfo(Long userId, String username, String displayName, UserRole role, String roleLabel,
-                              Long tenantId, String tenantName, TenantType tenantType, String tenantTypeLabel) {
+                              Long tenantId, String tenantName, TenantType tenantType, String tenantTypeLabel,
+                              boolean wxBound) {
+    }
+
+    /** 小程序 wx.login 拿到的 code */
+    public record WxLoginRequest(@NotBlank(message = "缺少微信登录凭证") String code) {
+    }
+
+    /** bound=true 时 login 有值；否则用 bindTicket 调 /api/auth/wx-bind 绑定账号 */
+    public record WxLoginResponse(boolean bound, LoginResponse login, String bindTicket) {
+    }
+
+    public record WxBindRequest(@NotBlank(message = "绑定已过期，请重新进入小程序") String bindTicket,
+                                @NotBlank(message = "请输入用户名") String username,
+                                @NotBlank(message = "请输入密码") String password) {
     }
 
     public record LoginResponse(String token, long expiresIn, AccountInfo account) {

@@ -1,5 +1,10 @@
 package com.wastelink.quality;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wastelink.common.BizException;
+import jakarta.validation.Validator;
+
 import com.wastelink.common.ApiResponse;
 import com.wastelink.security.SecurityUtils;
 import jakarta.validation.Valid;
@@ -27,9 +32,13 @@ import java.util.List;
 @RequestMapping("/api/quality-reports")
 public class ReportController {
     private final ReportService service;
+    private final ObjectMapper om;
+    private final Validator validator;
 
-    public ReportController(ReportService service) {
+    public ReportController(ReportService service, ObjectMapper om, Validator validator) {
         this.service = service;
+        this.om = om;
+        this.validator = validator;
     }
 
     /** multipart：data 为 JSON（ReportRequest），file 为报告扫描件（可选，PDF/JPG/PNG） */
@@ -37,6 +46,28 @@ public class ReportController {
     public ApiResponse<ReportDtos.ReportView> upload(@Valid @RequestPart("data") ReportDtos.ReportRequest data,
                                                      @RequestPart(value = "file", required = false) MultipartFile file) {
         return ApiResponse.ok(service.upload(SecurityUtils.tenantId(), data, file));
+    }
+
+    /**
+     * 小程序上传：wx.uploadFile 只能带文本表单字段，data 以 JSON 字符串传，file 为拍摄的报告照片（必传）。
+     */
+    @PostMapping(value = "/mp", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<ReportDtos.ReportView> uploadFromMiniProgram(@RequestParam("data") String data,
+                                                                    @RequestPart("file") MultipartFile file) {
+        ReportDtos.ReportRequest req;
+        try {
+            req = om.readValue(data, ReportDtos.ReportRequest.class);
+        } catch (JsonProcessingException e) {
+            throw BizException.badRequest("报告信息格式不正确");
+        }
+        var errors = validator.validate(req);
+        if (!errors.isEmpty()) {
+            throw BizException.badRequest(errors.iterator().next().getMessage());
+        }
+        if (file.isEmpty()) {
+            throw BizException.badRequest("请拍摄或选择检测报告照片");
+        }
+        return ApiResponse.ok(service.upload(SecurityUtils.tenantId(), req, file));
     }
 
     @GetMapping

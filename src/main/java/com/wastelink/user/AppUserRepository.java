@@ -11,6 +11,8 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
     boolean existsByUsername(String username);
 
+    Optional<AppUser> findByWxOpenid(String wxOpenid);
+
     boolean existsByRole(UserRole role);
 
     List<AppUser> findByTenantIdOrderById(Long tenantId);

@@ -47,3 +47,9 @@ wastelink:
     password: ${ADMIN_PASSWORD:}
   storage:
     report-dir: ${REPORT_DIR:./data/reports}
+  wechat:
+    # 微信小程序 AppID 和 AppSecret（小程序后台 → 开发管理 → 开发设置）
+    appid: ${WX_APPID:}
+    secret: ${WX_SECRET:}
+    # 只用于开发和测试：不调微信接口，openid 取 "mock-" + code
+    mock: ${WX_MOCK:false}

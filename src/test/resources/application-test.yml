@@ -12,3 +12,5 @@ wastelink:
     password: admin-test-pass
   storage:
     report-dir: ./target/test-reports
+  wechat:
+    mock: true

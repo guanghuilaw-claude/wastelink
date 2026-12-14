@@ -15,7 +15,8 @@
 - 金额用 `BigDecimal`：单价、金额 2 位，重量（吨）3 位，`HALF_UP`。
 - 表结构只通过新增 Flyway 脚本修改（`V2__xxx.sql` …），不要改已发布的脚本。`ddl-auto` 为 `validate`。
 - 实体之间不用 JPA 关联（除合同档位、结算明细这类聚合内部），跨模块用 ID 引用。
-- 前端为原生 JS，无构建步骤；拼 HTML 时所有动态值必须经过 `WL.esc()`。
+- 网页端为原生 JS，无构建步骤；拼 HTML 时所有动态值必须经过 `WL.esc()`。
+- 小程序在 `miniapp/`（uni-app + Vue 3）：`npm run build:mp-weixin` 出微信小程序，`npm run build:h5` 出手机网页（可用浏览器测试）。和网页端调同一套接口；视觉规范同 `docs/前端视觉规范.md`。小程序 `wx.uploadFile` 只能传文本字段，所以上传接口另开 `/mp` 变体。
 - 时间：数据库存 UTC（timestamptz），业务日期按北京时间（`TicketService.ZONE`）。
 
 ## 权限
