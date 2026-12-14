@@ -32,7 +32,7 @@ page {
   --hero: #1a7f4b; --hero-2: #146a3e;
   background: var(--bg);
   color: var(--label);
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Source Han Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
   font-size: 17px;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
