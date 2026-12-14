@@ -57,7 +57,7 @@ const WL = (() => {
   }
   function money(v) { return v === null || v === undefined ? '—' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function ton(v) { return v === null || v === undefined ? '—' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 3, maximumFractionDigits: 3 }); }
-  function dt(v) { return v ? new Date(v).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' }).replace(/\//g, '-') : ''; }
+  function dt(v) { return v ? new Date(v).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' }).replace(/\//g, '-').replace(/:\d{2}$/, '') : ''; }
   function formData(form) {
     const o = {};
     new FormData(form).forEach((v, k) => { o[k] = typeof v === 'string' ? v.trim() : v; });

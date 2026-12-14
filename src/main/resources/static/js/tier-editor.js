@@ -13,7 +13,7 @@ WL.tierEditor = function tierEditor(rules, editable) {
             <td><input type="number" min="0" data-f="minCalorific" value="${esc(t.minCalorific)}" required></td>
             <td><input type="number" min="0" data-f="maxCalorific" value="${esc(t.maxCalorific ?? '')}" placeholder="不设上限"></td>
             <td><input type="number" min="0" step="0.01" data-f="unitPrice" value="${esc(t.unitPrice ?? '')}" placeholder="${t.rejected ? '—' : '双方议定'}" ${t.rejected ? 'disabled' : ''}></td>
-            <td><input type="checkbox" data-f="rejected" ${t.rejected ? 'checked' : ''} style="width:auto"></td>
+            <td><input type="checkbox" data-f="rejected" ${t.rejected ? 'checked' : ''} aria-label="拒收"></td>
             <td><button type="button" class="btn sm danger" data-del="${i}">删除</button></td>
           </tr>` : `
           <tr><td>${esc(t.minCalorific)}</td><td>${t.maxCalorific == null ? '不设上限' : esc(t.maxCalorific)}</td>

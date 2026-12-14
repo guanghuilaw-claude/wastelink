@@ -13,19 +13,19 @@
     const todoC = contracts.items.filter(c => c.awaitingMyConfirmation);
     const todoS = settlements.items.filter(s => s.awaitingMyConfirmation);
     main.innerHTML = `
-      <div class="page-head"><h2>概览</h2><span class="muted">本月 ${monthStart()} 至 ${today()}</span></div>
-      <div class="grid" style="margin-bottom:20px">
-        <div class="stat"><div class="muted">过磅车次</div><div class="v">${o.ticketCount}</div></div>
-        <div class="stat"><div class="muted">过磅净重（吨）</div><div class="v">${ton(o.netWeight)}</div></div>
-        <div class="stat"><div class="muted">未结算车次</div><div class="v">${o.unsettledTicketCount}</div></div>
-        <div class="stat"><div class="muted">应收（元）</div><div class="v">${money(o.receivable)}</div></div>
-        <div class="stat"><div class="muted">应付（元）</div><div class="v">${money(o.payable)}</div></div>
+      <div class="page-head"><h2>概览</h2><span class="muted small">本月 ${monthStart()} 至 ${today()}</span></div>
+      <div class="stats">
+        <div class="stat"><div class="k">过磅车次</div><div class="v">${o.ticketCount}<span class="u">车</span></div></div>
+        <div class="stat"><div class="k">过磅净重</div><div class="v">${ton(o.netWeight)}<span class="u">吨</span></div></div>
+        <div class="stat"><div class="k">未结算</div><div class="v">${o.unsettledTicketCount}<span class="u">车</span></div></div>
+        <div class="stat"><div class="k">应收</div><div class="v">${money(o.receivable)}<span class="u">元</span></div></div>
+        <div class="stat"><div class="k">应付</div><div class="v">${money(o.payable)}<span class="u">元</span></div></div>
       </div>
       <div class="card"><h3>待我确认的合同（${todoC.length}）</h3>
-        ${todoC.length ? `<table>${todoC.map(c => `<tr class="click" data-h="#/contracts/${c.id}"><td>${esc(c.contractNo)}</td><td>${esc(c.name)}</td><td>${esc(c.sellerName)} → ${esc(c.buyerName)}</td></tr>`).join('')}</table>` : '<div class="muted">暂无</div>'}
+        ${todoC.length ? `<table>${todoC.map(c => `<tr class="click" data-h="#/contracts/${c.id}"><td>${esc(c.contractNo)}</td><td class="wrap">${esc(c.name)}</td><td class="wrap">${esc(c.sellerName)} → ${esc(c.buyerName)}</td></tr>`).join('')}</table>` : '<div class="muted">没有需要你确认的合同</div>'}
       </div>
       <div class="card"><h3>待我确认的结算单（${todoS.length}）</h3>
-        ${todoS.length ? `<table>${todoS.map(s => `<tr class="click" data-h="#/settlements/${s.id}"><td>${esc(s.settlementNo)}</td><td>${esc(s.contractName)}</td><td>${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${money(s.totalAmount)} 元</td></tr>`).join('')}</table>` : '<div class="muted">暂无</div>'}
+        ${todoS.length ? `<table>${todoS.map(s => `<tr class="click" data-h="#/settlements/${s.id}"><td>${esc(s.settlementNo)}</td><td class="wrap">${esc(s.contractName)}</td><td>${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${money(s.totalAmount)} 元</td></tr>`).join('')}</table>` : '<div class="muted">没有需要你确认的结算单</div>'}
       </div>`;
     bindRowLinks(main);
   };
@@ -44,7 +44,8 @@
     main.innerHTML = `
       <div class="page-head"><h2>合同</h2>${App.isManager ? '<a class="btn" href="#/contracts/new">新建合同</a>' : ''}</div>
       <form class="filters" id="flt">
-        <select name="status"><option value="">全部状态</option><option value="PENDING">待确认</option><option value="ACTIVE">生效中</option><option value="TERMINATED">已终止</option></select>
+        ${WL.segmented('seg', [['', '全部'], ['PENDING', '待确认'], ['ACTIVE', '生效中'], ['TERMINATED', '已终止']], q.get('status'))}
+        <input type="hidden" name="status">
         <select name="type"><option value="">全部类型</option><option value="PURCHASE">收购合同</option><option value="SUPPLY">供货合同</option></select>
         <input name="keyword" placeholder="合同名称或编号">
         <button class="btn ghost">查询</button>
@@ -52,12 +53,13 @@
       ${page.items.length ? `<div class="table-wrap"><table>
         <thead><tr><th>合同编号</th><th>名称</th><th>类型</th><th>卖方 → 买方</th><th>固废品类</th><th>有效期</th><th>状态</th></tr></thead>
         <tbody>${page.items.map(c => `<tr class="click" data-h="#/contracts/${c.id}">
-          <td>${esc(c.contractNo)}</td><td>${esc(c.name)}</td><td>${c.type === 'SUPPLY' ? '供货' : '收购'}</td>
-          <td>${esc(c.sellerName)} → ${esc(c.buyerName)}</td><td>${esc(c.wasteType)}</td>
+          <td>${esc(c.contractNo)}</td><td class="wrap">${esc(c.name)}</td><td>${c.type === 'SUPPLY' ? '供货' : '收购'}</td>
+          <td class="wrap">${esc(c.sellerName)} → ${esc(c.buyerName)}</td><td>${esc(c.wasteType)}</td>
           <td>${c.startDate} 至 ${c.endDate}</td>
           <td>${App.statusTag(c.status, c.statusLabel)} ${c.awaitingMyConfirmation ? '<span class="tag warn">待我确认</span>' : ''}</td></tr>`).join('')}
-        </tbody></table></div>` : '<div class="card empty">还没有合同</div>'}`;
+        </tbody></table></div>` : `<div class="card empty">没有符合条件的合同${App.isManager ? '<br><a href="#/contracts/new">新建一份合同</a>' : ''}</div>`}`;
     const f = main.querySelector('#flt');
+    WL.bindSegmented(main, 'seg', v => { f.status.value = v; f.requestSubmit(); });
     ['status', 'type', 'keyword'].forEach(k => f[k].value = q.get(k) || '');
     f.onsubmit = e => { e.preventDefault(); App.go('#/contracts?' + new URLSearchParams(formData(f))); };
     bindRowLinks(main);
@@ -82,8 +84,8 @@
           <label><span>结束日期 *</span><input type="date" name="endDate" required value="${today(365)}"></label>
         </div>
         <label><span>备注</span><textarea name="remark" rows="2" maxlength="1000"></textarea></label>
-        <h3>价格与含水率规则</h3>
-        <p class="muted small" id="tplHint"></p>
+        <h3 style="margin-top:8px">价格与含水率规则</h3>
+        <p class="hint" id="tplHint"></p>
         <div id="tiers"></div>
         <p style="margin-top:16px"><button class="btn">提交，等待对方确认</button></p>
       </form>`;
@@ -135,7 +137,7 @@
         </dl>
       </div>
       <form class="card" id="rulesForm"><h3>价格与含水率规则</h3>
-        ${editable ? '<p class="muted small">合同待确认期间双方都可以修改；修改后需要对方重新确认。</p>' : ''}
+        ${editable ? '<p class="hint">合同待确认期间双方都可以修改；修改后需要对方重新确认。</p>' : ''}
         <div id="tiers"></div>
         ${editable ? '<p style="margin-top:12px"><button class="btn">保存修改</button></p>' : ''}
       </form>
@@ -157,7 +159,7 @@
     }
     const btn = s => main.querySelector(s);
     if (btn('#confirm')) btn('#confirm').onclick = async () => { await api('POST', `/api/contracts/${id}/confirm`); toast('已确认'); App.route(); };
-    if (btn('#terminate')) btn('#terminate').onclick = () => App.confirmDo('终止后不能再录入新的地磅单，确定终止？', async () => {
+    if (btn('#terminate')) btn('#terminate').onclick = () => App.confirmDo('终止这份合同？', '终止后不能再录入新的地磅单，已有数据仍可查看和结算。', '终止合同', async () => {
       await api('POST', `/api/contracts/${id}/terminate`); toast('合同已终止'); App.route();
     });
     if (btn('#fleet')) btn('#fleet').onclick = () => fleetDialog(c);
@@ -168,10 +170,10 @@
     const vSel = new Set(c.vehicles.map(v => v.id));
     const dSel = new Set(c.drivers.map(d => d.id));
     const box = (name, items, sel, label) => items.filter(i => i.enabled).map(i =>
-      `<label style="display:inline-block;margin-right:16px"><input type="checkbox" name="${name}" value="${i.id}" ${sel.has(i.id) ? 'checked' : ''} style="width:auto"> ${esc(label(i))}</label>`).join('') || '<span class="muted">暂无，请先到“车辆司机”页面登记</span>';
+      `<label><input type="checkbox" name="${name}" value="${i.id}" ${sel.has(i.id) ? 'checked' : ''}> ${esc(label(i))}</label>`).join('') || '<span class="muted">暂无，请先到“车辆司机”页面登记</span>';
     App.modal('设置本企业投入该合同的车辆和司机', `
-      <h3>车辆</h3><div>${box('v', vs, vSel, v => v.plateNo)}</div>
-      <h3 style="margin-top:12px">司机</h3><div>${box('d', ds, dSel, d => d.name + '（' + d.employmentTypeLabel + '）')}</div>`,
+      <p class="muted small">车辆</p><div class="check-list">${box('v', vs, vSel, v => v.plateNo)}</div>
+      <p class="muted small" style="margin-top:16px">司机</p><div class="check-list">${box('d', ds, dSel, d => d.name + '（' + d.employmentTypeLabel + '）')}</div>`,
       async form => {
         const pick = n => [...form.querySelectorAll(`input[name=${n}]:checked`)].map(i => +i.value);
         await api('PUT', `/api/contracts/${c.id}/fleet`, { vehicleIds: pick('v'), driverIds: pick('d') });
@@ -199,14 +201,14 @@
         <select name="hasReport"><option value="">检测报告：全部</option><option value="true">已关联</option><option value="false">未关联</option></select>
         <button class="btn ghost">查询</button>
       </form>
-      <p class="muted small">共 ${page.total} 张，本页净重合计 ${ton(page.items.reduce((s, t) => s + Number(t.netWeight), 0))} 吨</p>
+      <p class="hint">共 ${page.total} 张，净重合计 ${ton(page.items.reduce((s, t) => s + Number(t.netWeight), 0))} 吨</p>
       ${page.items.length ? `<div class="table-wrap"><table>
         <thead><tr><th>磅单号</th><th>合同</th><th>车牌</th><th>司机</th><th class="num">毛重</th><th class="num">皮重</th><th class="num">净重（吨）</th><th>过磅时间</th><th>热值 / 含水率</th><th></th></tr></thead>
         <tbody>${page.items.map(t => `<tr>
           <td>${esc(t.ticketNo)}</td><td>${esc(t.contractNo)}</td><td>${esc(t.plateNo)}</td><td>${esc(t.driverName)}</td>
           <td class="num">${ton(t.grossWeight)}</td><td class="num">${ton(t.tareWeight)}</td><td class="num"><b>${ton(t.netWeight)}</b></td>
           <td>${dt(t.weighedAt)}</td>
-          <td>${t.qualityReportId ? `${esc(t.calorificValue)} 大卡 / ${esc(t.moisture)}% <span class="tag ${t.reportStatus === '已确认' ? 'ok' : 'warn'}">${esc(t.reportStatus)}</span>` : '<span class="tag">无报告</span>'}</td>
+          <td>${t.qualityReportId ? `${esc(t.calorificValue)} 大卡 / ${esc(t.moisture)}%<br><span class="tag ${t.reportStatus === '已确认' ? 'ok' : 'warn'}">${esc(t.reportStatus)}</span>` : '<span class="tag">无报告</span>'}</td>
           <td>${App.isPlant ? `<button class="btn sm ghost" data-edit="${t.id}">修改</button><button class="btn sm danger" data-del="${t.id}">删除</button>` : ''}
               ${App.T === 'SUPPLY_CHAIN' ? `<button class="btn sm ghost" data-src="${t.id}">${t.sourceContractId ? '改' : ''}关联收购合同</button>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>` : '<div class="card empty">没有符合条件的地磅单</div>'}`;
@@ -219,7 +221,7 @@
       main.querySelector('#add').onclick = () => ticketDialog(activeSupply);
       main.querySelector('#import').onclick = () => importDialog(activeSupply);
       on('[data-edit]', b => ticketDialog(activeSupply, byId[b.dataset.edit]));
-      on('[data-del]', b => App.confirmDo('确定删除该地磅单？', async () => { await api('DELETE', '/api/tickets/' + b.dataset.del); toast('已删除'); App.route(); }));
+      on('[data-del]', b => App.confirmDo('删除这张地磅单？', '删除后不能恢复。', '删除', async () => { await api('DELETE', '/api/tickets/' + b.dataset.del); toast('已删除'); App.route(); }));
     }
     if (App.T === 'SUPPLY_CHAIN') {
       const purchase = contracts.filter(c => c.type === 'PURCHASE' && c.status === 'ACTIVE');
@@ -274,7 +276,7 @@
         fd.append('file', form.file.files[0]);
         const res = await api('POST', '/api/tickets/import?contractId=' + form.contractId.value, fd);
         if (res.errors.length) {
-          form.querySelector('#errs').innerHTML = `<div class="card" style="border-color:var(--red)"><b>没有导入，请修正以下问题：</b><ul>${res.errors.map(e => `<li>${e.line ? '第 ' + e.line + ' 行：' : ''}${esc(e.message)}</li>`).join('')}</ul></div>`;
+          form.querySelector('#errs').innerHTML = `<div class="note bad"><b>没有导入，请修正以下问题：</b><ul>${res.errors.map(e => `<li>${e.line ? '第 ' + e.line + ' 行：' : ''}${esc(e.message)}</li>`).join('')}</ul></div>`;
           throw new Error('导入有错误');
         }
         toast(`已导入 ${res.imported} 张地磅单`); App.route();

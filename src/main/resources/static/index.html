@@ -6,42 +6,56 @@
 <title>WasteLink · 固废供应链协同平台</title>
 <link rel="stylesheet" href="/css/base.css">
 <style>
-  body { background: linear-gradient(160deg, #f3f8f5 0%, #e3efe8 100%); min-height: 100vh; }
-  header { padding: 20px 40px; display: flex; align-items: center; gap: 10px; }
-  .logo { font-size: 22px; font-weight: 700; color: var(--green); letter-spacing: .5px; }
-  main { max-width: 1080px; margin: 0 auto; padding: 40px 24px 60px; display: grid; grid-template-columns: 1fr 420px; gap: 56px; align-items: center; }
-  .hero h1 { font-size: 36px; line-height: 1.3; margin-bottom: 16px; }
-  .hero p { font-size: 16px; line-height: 1.8; color: var(--muted); margin: 0 0 24px; }
-  .chain { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
-  .chain span { padding: 8px 14px; background: #fff; border: 1px solid var(--line); border-radius: 20px; }
-  .chain i { color: var(--green); font-style: normal; }
-  .login { padding: 36px 32px; box-shadow: 0 8px 30px rgba(31, 122, 77, .08); }
-  .login h2 { font-size: 22px; margin-bottom: 20px; }
-  .login input { padding: 12px 14px; font-size: 15px; }
-  .login .btn { width: 100%; padding: 12px; font-size: 16px; margin-top: 4px; }
-  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 24px; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; gap: 32px; } .hero h1 { font-size: 28px; } }
+  header { max-width: 1120px; margin: 0 auto; padding: 22px 32px; display: flex; align-items: baseline; gap: 12px; }
+  .logo { font-size: 19px; font-weight: 700; letter-spacing: -.02em; }
+  .logo b { color: var(--accent-text); }
+  main { max-width: 1120px; margin: 0 auto; padding: 7vh 32px 64px; display: grid; grid-template-columns: 1fr 400px; gap: 72px; align-items: center; }
+  .hero h1 { font-size: 52px; line-height: 1.12; font-weight: 700; letter-spacing: -.03em; margin-bottom: 20px; }
+  .hero p { font-size: 19px; line-height: 1.6; color: var(--label-2); margin: 0 0 48px; max-width: 30em; }
+
+  /* 标志性元素：四个环节连成一条线 */
+  .chain { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); position: relative; max-width: 520px; }
+  .chain::before { content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 9px; height: 2px; background: var(--accent); border-radius: 1px; opacity: .85; }
+  .chain li { position: relative; text-align: center; }
+  .chain .dot { display: block; width: 20px; height: 20px; margin: 0 auto 12px; border-radius: 50%; background: var(--bg); border: 2px solid var(--accent); }
+  .chain li:last-child .dot { background: var(--accent); }
+  .chain b { display: block; font-size: 15px; font-weight: 600; }
+  .chain small { display: block; margin-top: 2px; font-size: 12px; color: var(--label-2); }
+
+  .login { padding: 32px; border-radius: 18px; }
+  .login h2 { font-size: 24px; margin-bottom: 24px; }
+  .login input { min-height: 44px; font-size: 15px; padding: 10px 14px; }
+  .login .btn { width: 100%; min-height: 44px; font-size: 16px; margin-top: 6px; }
+  .login .foot { margin: 20px 0 0; padding-top: 18px; border-top: .5px solid var(--separator); font-size: 13px; color: var(--label-2); }
+  footer { text-align: center; color: var(--label-2); font-size: 12px; padding: 24px; }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; gap: 40px; padding-top: 24px; }
+    .hero h1 { font-size: 36px; }
+    .hero p { font-size: 17px; margin-bottom: 32px; }
+  }
 </style>
 </head>
 <body>
-<header><span class="logo">WasteLink</span><span class="muted">固废供应链协同平台</span></header>
+<header><span class="logo">Waste<b>Link</b></span><span class="muted small">固废供应链协同平台</span></header>
 <main>
   <section class="hero">
-    <h1>各方协同处置固废<br>让城市更好</h1>
-    <p>产废企业、收运企业和处置利用终端在同一个平台上签合同、看磅单、对检测、做结算。
-       造纸污泥等工业固废，从产生到利用，每一吨都清清楚楚。</p>
-    <div class="chain">
-      <span>生产</span><i>→</i><span>运输</span><i>→</i><span>处置</span><i>→</i><span>利用</span>
-    </div>
+    <h1>各方协同处置固废，<br>让城市更好。</h1>
+    <p>产废企业、收运企业和处置利用终端在同一个平台上签合同、看磅单、对检测、做结算。每一吨都清清楚楚。</p>
+    <ol class="chain" aria-label="业务环节">
+      <li><span class="dot"></span><b>生产</b><small>供应端</small></li>
+      <li><span class="dot"></span><b>运输</b><small>供应链服务企业</small></li>
+      <li><span class="dot"></span><b>处置</b><small>垃圾焚烧厂</small></li>
+      <li><span class="dot"></span><b>利用</b><small>结算闭环</small></li>
+    </ol>
   </section>
-  <section class="card login">
-    <h2>登录</h2>
+  <section class="card login" aria-labelledby="loginTitle">
+    <h2 id="loginTitle">登录</h2>
     <form id="loginForm">
       <label><span>用户名</span><input name="username" autocomplete="username" required autofocus></label>
       <label><span>密码</span><input name="password" type="password" autocomplete="current-password" required></label>
       <button class="btn" type="submit">登录</button>
     </form>
-    <p class="muted small" style="margin-top:18px">还没有账号？<a href="/register.html">企业注册</a>（供应端、供应链服务企业、垃圾焚烧厂）</p>
+    <p class="foot">还没有账号？<a href="/register.html">注册企业</a></p>
   </section>
 </main>
 <footer>© WasteLink</footer>
@@ -52,11 +66,12 @@
     e.preventDefault();
     const btn = e.target.querySelector('button');
     btn.disabled = true;
+    btn.textContent = '正在登录…';
     try {
       const data = await WL.api('POST', '/api/auth/login', WL.formData(e.target), { noRedirect: true });
       WL.saveLogin(data);
       location.href = WL.landingFor(data.account);
-    } catch { btn.disabled = false; }
+    } catch { btn.disabled = false; btn.textContent = '登录'; }
   });
 </script>
 </body>

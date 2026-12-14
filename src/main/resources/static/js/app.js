@@ -11,25 +11,34 @@ const App = (() => {
   const isOwner = acc && acc.role === 'OWNER';
 
   const pages = {};
+  // 侧边栏分两组，不超过两级
   const menu = [
-    ['overview', '概览'],
-    ['contracts', '合同'],
-    ['tickets', '地磅单'],
-    ['reports', '检测报告'],
-    ['settlements', '结算'],
-    ...(isCarrier ? [['fleet', '车辆司机']] : []),
-    ['stats', '统计报表'],
-    ...(isManager ? [['users', '账号管理']] : []),
-    ['profile', '企业资料'],
+    ['业务', [
+      ['overview', '概览'],
+      ['contracts', '合同'],
+      ['tickets', '地磅单'],
+      ['reports', '检测报告'],
+      ['settlements', '结算'],
+    ]],
+    ['管理', [
+      ...(isCarrier ? [['fleet', '车辆司机']] : []),
+      ['stats', '统计报表'],
+      ...(isManager ? [['users', '账号管理']] : []),
+      ['profile', '企业资料'],
+    ]],
   ];
 
   function renderShell() {
     const { esc } = WL;
     document.getElementById('who').innerHTML =
-      `<b>${esc(acc.tenantName)}</b><br><span class="tag ok">${esc(acc.tenantTypeLabel)}</span>
+      `<b>${esc(acc.tenantName)}</b><span class="tag ok">${esc(acc.tenantTypeLabel)}</span><br>
        <span class="muted">${esc(acc.displayName)} · ${esc(acc.roleLabel)}</span>`;
-    document.getElementById('nav').innerHTML = menu.map(([k, v]) => `<a href="#/${k}" data-k="${k}">${v}</a>`).join('');
-    document.getElementById('logout').onclick = e => { e.preventDefault(); WL.logout(); };
+    document.getElementById('nav').innerHTML = menu.map(([group, items]) =>
+      `<div class="nav-group">${group}</div>` +
+      items.map(([k, v]) => `<a href="#/${k}" data-k="${k}">${WL.icon(k)}<span>${v}</span></a>`).join('')).join('');
+    const out = document.getElementById('logout');
+    out.innerHTML = '退出登录';
+    out.onclick = e => { e.preventDefault(); WL.logout(); };
   }
 
   function parseHash() {
@@ -41,7 +50,11 @@ const App = (() => {
 
   async function route() {
     const r = parseHash();
-    document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.k === r.page));
+    document.querySelectorAll('nav a').forEach(a => {
+      const on = a.dataset.k === r.page;
+      a.classList.toggle('on', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
     const main = document.getElementById('main');
     const fn = pages[r.page];
     if (!fn) { main.innerHTML = '<div class="empty">页面不存在</div>'; return; }
@@ -55,29 +68,11 @@ const App = (() => {
 
   // ---------- 通用组件 ----------
 
-  /** 弹窗表单。onSubmit 返回 true 或 Promise 成功后关闭。 */
-  function modal(title, bodyHtml, onSubmit, submitText = '保存') {
-    const bg = document.createElement('div');
-    bg.className = 'modal-bg';
-    bg.innerHTML = `<form class="modal"><h3>${WL.esc(title)}</h3>${bodyHtml}
-      <div class="actions"><button type="button" class="btn ghost" data-close>取消</button>
-      <button class="btn" type="submit">${WL.esc(submitText)}</button></div></form>`;
-    document.body.appendChild(bg);
-    const form = bg.querySelector('form');
-    const close = () => bg.remove();
-    bg.querySelector('[data-close]').onclick = close;
-    bg.addEventListener('mousedown', e => { if (e.target === bg) close(); });
-    form.addEventListener('submit', async e => {
-      e.preventDefault();
-      const btn = form.querySelector('button[type=submit]');
-      btn.disabled = true;
-      try { await onSubmit(form); close(); } catch { btn.disabled = false; }
-    });
-    return form;
-  }
+  const modal = WL.sheet;
 
-  function confirmDo(msg, fn) {
-    if (window.confirm(msg)) return fn();
+  /** 危险或不可撤销的操作：先弹确认框，确认后执行 fn。 */
+  async function confirmDo(title, message, confirmText, fn) {
+    if (await WL.alert({ title, message, confirmText, destructive: true })) return fn();
   }
 
   function statusTag(status, label) {
