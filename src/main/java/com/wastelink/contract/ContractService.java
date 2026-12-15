@@ -69,6 +69,7 @@ public class ContractService {
         c.setRemark(req.remark());
         c.setCreatedByTenantId(myTenantId);
         c.applyRules(req.rules() != null ? req.rules() : initialRules(type));
+        c.setUnsampledPrice(scale2(req.unsampledPrice()));
         c.markEditedBy(myTenantId);
         contracts.save(c);
         return view(c, myTenantId);
@@ -87,6 +88,7 @@ public class ContractService {
         c.setEndDate(req.endDate());
         c.setRemark(req.remark());
         c.applyRules(req.rules());
+        c.setUnsampledPrice(scale2(req.unsampledPrice()));
         c.markEditedBy(myTenantId);
         return view(c, myTenantId);
     }
@@ -207,6 +209,10 @@ public class ContractService {
         return new PricingRules(blank, r.moistureThreshold(), r.moistureDeductionRate(), r.moistureRejectThreshold());
     }
 
+    private static java.math.BigDecimal scale2(java.math.BigDecimal v) {
+        return v == null ? null : v.setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
     private static void checkDates(java.time.LocalDate start, java.time.LocalDate end) {
         if (end.isBefore(start)) {
             throw BizException.badRequest("合同结束日期不能早于开始日期");
@@ -237,6 +243,6 @@ public class ContractService {
                 c.getType().label(), c.getWasteType(), c.getStartDate(), c.getEndDate(), c.getStatus(),
                 c.getStatus().label(), seller, buyer, me.equals(c.getSellerTenantId()) ? "SELLER" : "BUYER",
                 awaitingMe(c, me), r.tiers(), r.moistureThreshold(), r.moistureDeductionRate(),
-                r.moistureRejectThreshold(), vs, ds, c.getRemark(), c.getCreatedAt(), c.getUpdatedAt());
+                r.moistureRejectThreshold(), c.getUnsampledPrice(), vs, ds, c.getRemark(), c.getCreatedAt(), c.getUpdatedAt());
     }
 }

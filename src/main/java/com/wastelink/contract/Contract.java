@@ -71,6 +71,8 @@ public class Contract extends BaseEntity {
     private BigDecimal moistureThreshold;
     private BigDecimal moistureDeductionRate;
     private BigDecimal moistureRejectThreshold;
+    /** 未抽检车次的单价（元/吨），为空表示结算时人工定价 */
+    private BigDecimal unsampledPrice;
     @Enumerated(EnumType.STRING)
     private Status status;
     private boolean sellerConfirmed;

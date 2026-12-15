@@ -4,6 +4,9 @@
   const P = App.pages;
   const bindRowLinks = root => root.querySelectorAll('tr[data-h]').forEach(tr => tr.onclick = () => App.go(tr.dataset.h));
 
+  // 人工定价后的明细备注（与 PricingEngine 一致），这类明细在待确认期间可以改价
+  const MANUAL = ['议定价', '未抽检，人工定价'];
+
   // ================= 检测报告 =================
   P.reports = async (main, r) => {
     const supply = (await App.contractOptions({ type: 'SUPPLY' }));
@@ -113,7 +116,7 @@
         <tbody>${page.items.map(s => `<tr class="click" data-h="#/settlements/${s.id}">
           <td>${esc(s.settlementNo)}</td><td class="wrap">${esc(s.contractName)}</td><td class="wrap">${esc(s.sellerName)} → ${esc(s.buyerName)}</td>
           <td>${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${ton(s.totalNetWeight)}</td><td class="num">${money(s.totalAmount)}</td>
-          <td>${App.statusTag(s.status, s.statusLabel)} ${s.negotiationCount ? `<span class="tag warn">${s.negotiationCount} 条待议价</span>` : ''} ${s.awaitingMyConfirmation ? '<span class="tag warn">待我确认</span>' : ''}</td></tr>`).join('')}
+          <td>${App.statusTag(s.status, s.statusLabel)} ${s.negotiationCount ? `<span class="tag warn">${s.negotiationCount} 条待定价</span>` : ''} ${s.awaitingMyConfirmation ? '<span class="tag warn">待我确认</span>' : ''}</td></tr>`).join('')}
         </tbody></table></div>` : '<div class="card empty">还没有结算单</div>'}`;
     WL.bindSegmented(main, 'st', v => App.go('#/settlements?status=' + v));
     bindRowLinks(main);
@@ -146,7 +149,7 @@
       ${skipped.length ? `<div class="note"><b>${skipped.length} 张地磅单未纳入：</b>${skipped.map(k => esc(k.ticketNo) + '（' + esc(k.reason) + '）').join('、')}</div>` : ''}
       <div class="card">
         <div class="row between"><div>${App.statusTag(s.status, s.statusLabel)} <span class="muted">${esc(s.contractNo)} ${esc(s.contractName)}</span></div>
-          <div>${pending && s.awaitingMyConfirmation ? `<button class="btn" id="ok" ${s.negotiationCount ? 'disabled title="还有待议价明细"' : ''}>确认结算单</button>` : ''}
+          <div>${pending && s.awaitingMyConfirmation ? `<button class="btn" id="ok" ${s.negotiationCount ? 'disabled title="还有待定价明细"' : ''}>确认结算单</button>` : ''}
                ${pending ? '<button class="btn danger" id="cancel">作废</button>' : ''}</div></div>
         <div class="grid" style="margin-top:16px">
           <div><span class="muted small">卖方</span><div>${esc(s.sellerName)} ${s.sellerConfirmed ? '<span class="tag ok">已确认</span>' : '<span class="tag warn">未确认</span>'}</div></div>
@@ -161,10 +164,10 @@
         <thead><tr><th>磅单号</th><th>车牌</th><th>过磅时间</th><th class="num">净重（吨）</th><th class="num">热值</th><th class="num">含水率</th><th>档位</th><th class="num">基准价</th><th class="num">扣减</th><th class="num">单价</th><th class="num">金额（元）</th><th>结果</th></tr></thead>
         <tbody>${s.items.map(i => `<tr>
           <td>${esc(i.ticketNo)}</td><td>${esc(i.plateNo)}</td><td>${dt(i.weighedAt)}</td><td class="num">${ton(i.netWeight)}</td>
-          <td class="num">${i.calorificValue}</td><td class="num">${i.moisture}%</td><td>${esc(i.tierLabel)}</td>
+          <td class="num">${i.calorificValue ?? '—'}</td><td class="num">${i.moisture == null ? '—' : i.moisture + '%'}</td><td>${esc(i.tierLabel)}</td>
           <td class="num">${money(i.basePrice)}</td><td class="num">${Number(i.deductionRate) ? (i.deductionRate * 100).toFixed(0) + '%' : ''}</td>
           <td class="num">${money(i.unitPrice)}</td><td class="num"><b>${money(i.amount)}</b></td>
-          <td class="wrap">${App.resultTag(i.result)} ${pending && (i.result === 'NEGOTIATION' || i.note === '议定价') ? `<button class="btn sm ghost" data-price="${i.id}">${i.result === 'NEGOTIATION' ? '填写议定价' : '改价'}</button>` : ''}
+          <td class="wrap">${App.resultTag(i.result)} ${pending && (i.result === 'NEGOTIATION' || MANUAL.includes(i.note)) ? `<button class="btn sm ghost" data-price="${i.id}">${i.result === 'NEGOTIATION' ? '填写单价' : '改价'}</button>` : ''}
               ${i.note && i.note !== '议定价' ? `<div class="muted small">${esc(i.note)}</div>` : ''}</td></tr>`).join('')}
         </tbody></table></div>`;
     const q = sel => main.querySelector(sel);
@@ -172,8 +175,8 @@
     if (q('#cancel')) q('#cancel').onclick = () => App.confirmDo('作废这张结算单？', '作废后其中的地磅单可以重新结算。', '作废', async () => {
       await api('POST', `/api/settlements/${id}/cancel`); toast('已作废'); App.route();
     });
-    main.querySelectorAll('[data-price]').forEach(b => b.onclick = () => App.modal('填写议定单价',
-      `<label><span>基准单价（元/吨），含水率扣减会自动计算</span><input type="number" step="0.01" min="0" name="basePrice" required></label>`,
+    main.querySelectorAll('[data-price]').forEach(b => b.onclick = () => App.modal('填写单价',
+      `<label><span>基准单价（元/吨）。有检测报告的按含水率自动扣减，未抽检的不扣</span><input type="number" step="0.01" min="0" name="basePrice" required></label>`,
       async form => {
         await api('PUT', `/api/settlements/${id}/items/${b.dataset.price}/price`, { basePrice: +form.basePrice.value });
         toast('已更新，等待对方确认'); App.route();

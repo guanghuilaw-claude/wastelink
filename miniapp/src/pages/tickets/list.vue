@@ -101,7 +101,7 @@ const days = computed(() => {
 const time = v => dt(v).slice(11)
 
 function quality(t) {
-  if (!t.qualityReportId) return { text: '无检测报告', tone: '' }
+  if (!t.qualityReportId) return { text: '无检测报告 · 未抽检', tone: '' }
   return { text: `${t.calorificValue} 大卡 · 含水 ${t.moisture}%`, tone: t.reportStatus === '已确认' ? 'ok' : 'warn' }
 }
 

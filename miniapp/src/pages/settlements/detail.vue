@@ -28,7 +28,7 @@
         <text class="st" :class="s.buyerConfirmed ? 'ok' : 'warn'">{{ s.buyerConfirmed ? '已确认' : '待确认' }}</text>
       </view>
     </view>
-    <view v-if="s.negotiationCount" class="footnote">有 {{ s.negotiationCount }} 车落在“双方议定”档，请在网页端填写议定价后再确认。</view>
+    <view v-if="s.negotiationCount" class="footnote">有 {{ s.negotiationCount }} 车待定价（双方议定档或未抽检），请在网页端填写单价后再确认。</view>
     <view v-else-if="s.awaitingMyConfirmation && !r.isManager" class="footnote">这张结算单等待你方确认，需要负责人或主管账号操作。</view>
 
     <view class="sect">
@@ -42,9 +42,9 @@
             <text class="plate">{{ i.plateNo }}</text>
             <text class="amt">{{ money(i.amount) }}</text>
           </view>
-          <view class="cell-sub num">{{ shortDt(i.weighedAt) }} · {{ ton(i.netWeight) }} 吨 · {{ i.calorificValue }} 大卡 · 含水 {{ i.moisture }}%</view>
+          <view class="cell-sub num">{{ shortDt(i.weighedAt) }} · {{ ton(i.netWeight) }} 吨{{ i.calorificValue == null ? ' · 未抽检' : ' · ' + i.calorificValue + ' 大卡 · 含水 ' + i.moisture + '%' }}</view>
           <view class="cell-sub num">
-            {{ i.tierLabel || '—' }} 档 · {{ i.unitPrice === null || i.unitPrice === undefined ? '单价待议' : money(i.unitPrice) + ' 元/吨' }}
+            {{ i.tierLabel === '未抽检' ? '未抽检单价' : (i.tierLabel || '—') + ' 档' }} · {{ i.unitPrice === null || i.unitPrice === undefined ? '单价待定' : money(i.unitPrice) + ' 元/吨' }}
           </view>
           <view v-if="Number(i.deductionRate)" class="st warn">含水超标，单价已降 {{ Math.round(i.deductionRate * 100) }}%</view>
           <view v-if="i.result !== 'PRICED'" class="st" :class="RESULT[i.result].tone">{{ RESULT[i.result].text }}<text v-if="i.note">：{{ i.note }}</text></view>

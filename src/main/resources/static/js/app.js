@@ -82,7 +82,7 @@ const App = (() => {
 
   function resultTag(r) {
     return { PRICED: '<span class="tag ok">已计价</span>', REJECTED: '<span class="tag bad">拒收</span>',
-             NEGOTIATION: '<span class="tag warn">待议价</span>' }[r] || r;
+             NEGOTIATION: '<span class="tag warn">待定价</span>' }[r] || r;
   }
 
   /** 加载当前企业可用的合同，供下拉选择 */

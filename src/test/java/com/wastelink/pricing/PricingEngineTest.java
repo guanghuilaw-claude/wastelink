@@ -121,4 +121,28 @@ class PricingEngineTest {
         assertThatThrownBy(() -> PricingEngine.validate(new PricingRules(DEFAULT.tiers(), bd("50"), bd("0.1"), bd("40"))))
                 .isInstanceOf(BizException.class);
     }
+
+    @Test
+    void 未抽检_按合同未抽检单价且不扣含水率() {
+        Quote q = PricingEngine.quoteUnsampled(bd("55"), bd("12.345"));
+        assertThat(q.result()).isEqualTo(Quote.Result.PRICED);
+        assertThat(q.tierLabel()).isEqualTo("未抽检");
+        assertThat(q.deductionRate()).isEqualByComparingTo("0");
+        assertThat(q.unitPrice()).isEqualByComparingTo("55.00");
+        assertThat(q.amount()).isEqualByComparingTo("678.98");   // 55 × 12.345 = 678.975 → 678.98
+        assertThat(PricingEngine.isManual(q)).isFalse();
+    }
+
+    @Test
+    void 未抽检_合同未约定单价则待人工定价() {
+        Quote q = PricingEngine.quoteUnsampled(null, bd("10"));
+        assertThat(q.result()).isEqualTo(Quote.Result.NEGOTIATION);
+        assertThat(q.amount()).isEqualByComparingTo("0");
+        Quote priced = PricingEngine.quoteNegotiated(q, bd("40"), bd("10"));
+        assertThat(priced.result()).isEqualTo(Quote.Result.PRICED);
+        assertThat(priced.unitPrice()).isEqualByComparingTo("40.00");
+        assertThat(priced.amount()).isEqualByComparingTo("400.00");
+        assertThat(priced.note()).isEqualTo("未抽检，人工定价");
+        assertThat(PricingEngine.isManual(priced)).isTrue();
+    }
 }

@@ -49,12 +49,39 @@ public final class PricingEngine {
         return new Quote(Quote.Result.PRICED, label, tier.unitPrice(), rate, unit, amount, moistureNote);
     }
 
-    /** 用人工议定的基准单价重新计价（仍按含水率规则扣减）。 */
+    /** 未抽检车次的档位标签 */
+    public static final String UNSAMPLED = "未抽检";
+    /** 人工定价后的备注 */
+    public static final String NOTE_NEGOTIATED = "议定价";
+    public static final String NOTE_UNSAMPLED_MANUAL = "未抽检，人工定价";
+
+    /**
+     * 未抽检车次（需求 6.5）：按合同的未抽检单价计价，不扣含水率；合同未约定未抽检单价则待人工定价。
+     */
+    public static Quote quoteUnsampled(BigDecimal unsampledPrice, BigDecimal netWeight) {
+        if (unsampledPrice == null) {
+            return new Quote(Quote.Result.NEGOTIATION, UNSAMPLED, null, BigDecimal.ZERO, null,
+                    BigDecimal.ZERO.setScale(2), "未抽检，合同未约定未抽检单价，需人工定价");
+        }
+        BigDecimal unit = unsampledPrice.setScale(2, RoundingMode.HALF_UP);
+        return new Quote(Quote.Result.PRICED, UNSAMPLED, unit, BigDecimal.ZERO, unit,
+                unit.multiply(netWeight).setScale(2, RoundingMode.HALF_UP), "未抽检，按合同未抽检单价计价");
+    }
+
+    /** 用人工议定的基准单价重新计价（仍按含水率规则扣减；未抽检车次不扣）。 */
     public static Quote quoteNegotiated(Quote q, BigDecimal negotiatedBasePrice, BigDecimal netWeight) {
-        BigDecimal unit = negotiatedBasePrice.multiply(BigDecimal.ONE.subtract(q.deductionRate()))
+        BigDecimal rate = q.deductionRate() == null ? BigDecimal.ZERO : q.deductionRate();
+        BigDecimal unit = negotiatedBasePrice.multiply(BigDecimal.ONE.subtract(rate))
                 .setScale(2, RoundingMode.HALF_UP);
-        return new Quote(Quote.Result.PRICED, q.tierLabel(), negotiatedBasePrice, q.deductionRate(), unit,
-                unit.multiply(netWeight).setScale(2, RoundingMode.HALF_UP), "议定价");
+        return new Quote(Quote.Result.PRICED, q.tierLabel(), negotiatedBasePrice, rate, unit,
+                unit.multiply(netWeight).setScale(2, RoundingMode.HALF_UP),
+                UNSAMPLED.equals(q.tierLabel()) ? NOTE_UNSAMPLED_MANUAL : NOTE_NEGOTIATED);
+    }
+
+    /** 该计价结果是否来自人工定价（可再次修改） */
+    public static boolean isManual(Quote q) {
+        return q.result() == Quote.Result.PRICED
+                && (NOTE_NEGOTIATED.equals(q.note()) || NOTE_UNSAMPLED_MANUAL.equals(q.note()));
     }
 
     /**

@@ -67,6 +67,8 @@
 
   const COUNTERPARTY_TYPES = { SUPPLIER: ['SUPPLY_CHAIN', 'INCINERATOR'], SUPPLY_CHAIN: ['SUPPLIER', 'INCINERATOR'], INCINERATOR: ['SUPPLY_CHAIN', 'SUPPLIER'] };
 
+  const numOrNull = v => (v === '' || v == null ? null : +v);
+
   async function contractNew(main) {
     const types = COUNTERPARTY_TYPES[App.T];
     const lists = await Promise.all(types.map(t => api('GET', '/api/tenants/directory?type=' + t)));
@@ -82,6 +84,7 @@
           <label><span>固废品类 *</span><input name="wasteType" required maxlength="100" value="造纸污泥"></label>
           <label><span>开始日期 *</span><input type="date" name="startDate" required value="${today()}"></label>
           <label><span>结束日期 *</span><input type="date" name="endDate" required value="${today(365)}"></label>
+          <label><span>未抽检单价（元/吨）</span><input type="number" name="unsampledPrice" min="0" step="0.01" placeholder="不填则结算时人工定价"></label>
         </div>
         <label><span>备注</span><textarea name="remark" rows="2" maxlength="1000"></textarea></label>
         <h3 style="margin-top:8px">价格与含水率规则</h3>
@@ -109,7 +112,8 @@
     f.onsubmit = async e => {
       e.preventDefault();
       const v = formData(f);
-      const c = await api('POST', '/api/contracts', { ...v, counterpartyTenantId: +v.counterpartyTenantId, rules: editor.read() });
+      const c = await api('POST', '/api/contracts', { ...v, counterpartyTenantId: +v.counterpartyTenantId,
+        unsampledPrice: numOrNull(v.unsampledPrice), rules: editor.read() });
       toast('合同已提交，等待对方确认');
       App.go('#/contracts/' + c.id);
     };
@@ -139,6 +143,10 @@
       <form class="card" id="rulesForm"><h3>价格与含水率规则</h3>
         ${editable ? '<p class="hint">合同待确认期间双方都可以修改；修改后需要对方重新确认。</p>' : ''}
         <div id="tiers"></div>
+        <p style="margin-top:12px">${editable
+          ? `<label style="max-width:320px"><span>未抽检单价（元/吨）</span><input type="number" name="unsampledPrice" min="0" step="0.01" value="${esc(c.unsampledPrice ?? '')}" placeholder="不填则结算时人工定价"></label>`
+          : `<span class="muted">未抽检单价：</span>${c.unsampledPrice == null ? '未约定，结算时人工定价' : WL.money(c.unsampledPrice) + ' 元/吨'}`}
+          <span class="muted small" style="display:block">没有检测报告（或报告被退回）的车次按此单价计价，不扣含水率。</span></p>
         ${editable ? '<p style="margin-top:12px"><button class="btn">保存修改</button></p>' : ''}
       </form>
       <div class="card"><div class="row between"><h3>车辆与司机</h3>
@@ -152,7 +160,8 @@
       main.querySelector('#rulesForm').onsubmit = async e => {
         e.preventDefault();
         await api('PUT', '/api/contracts/' + id, { name: c.name, wasteType: c.wasteType, startDate: c.startDate,
-          endDate: c.endDate, remark: c.remark, rules: editor.read() });
+          endDate: c.endDate, remark: c.remark, rules: editor.read(),
+          unsampledPrice: numOrNull(e.target.unsampledPrice.value) });
         toast('已保存，等待对方确认');
         App.route();
       };
@@ -208,7 +217,7 @@
           <td>${esc(t.ticketNo)}</td><td>${esc(t.contractNo)}</td><td>${esc(t.plateNo)}</td><td>${esc(t.driverName)}</td>
           <td class="num">${ton(t.grossWeight)}</td><td class="num">${ton(t.tareWeight)}</td><td class="num"><b>${ton(t.netWeight)}</b></td>
           <td>${dt(t.weighedAt)}</td>
-          <td>${t.qualityReportId ? `${esc(t.calorificValue)} 大卡 / ${esc(t.moisture)}%<br><span class="tag ${t.reportStatus === '已确认' ? 'ok' : 'warn'}">${esc(t.reportStatus)}</span>` : '<span class="tag">无报告</span>'}</td>
+          <td>${t.qualityReportId ? `${esc(t.calorificValue)} 大卡 / ${esc(t.moisture)}%<br><span class="tag ${t.reportStatus === '已确认' ? 'ok' : 'warn'}">${esc(t.reportStatus)}</span>` : '<span class="tag">无报告 · 未抽检</span>'}</td>
           <td>${App.isPlant ? `<button class="btn sm ghost" data-edit="${t.id}">修改</button><button class="btn sm danger" data-del="${t.id}">删除</button>` : ''}
               ${App.T === 'SUPPLY_CHAIN' ? `<button class="btn sm ghost" data-src="${t.id}">${t.sourceContractId ? '改' : ''}关联收购合同</button>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>` : '<div class="card empty">没有符合条件的地磅单</div>'}`;

@@ -57,5 +57,5 @@ export const STATUS_TONE = { ACTIVE: 'ok', CONFIRMED: 'ok', PENDING: 'warn', REJ
 export const RESULT = {
   PRICED: { text: '已计价', tone: 'ok' },
   REJECTED: { text: '拒收', tone: 'bad' },
-  NEGOTIATION: { text: '待议价', tone: 'warn' },
+  NEGOTIATION: { text: '待定价', tone: 'warn' },
 }

@@ -4,6 +4,7 @@ import com.wastelink.common.TenantType;
 import com.wastelink.pricing.PriceTier;
 import com.wastelink.pricing.PricingRules;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -20,6 +21,7 @@ public final class ContractDtos {
 
     /**
      * 新建合同。rules 不传时：供货合同带入平台默认价格模板；收购合同带入模板的档位结构和含水率规则，但单价留空由双方填写。
+     * unsampledPrice：未抽检车次单价，不填则未抽检车次在结算时人工定价（需求 6.5）。
      */
     public record CreateRequest(
             @NotNull(message = "请选择合同对方") Long counterpartyTenantId,
@@ -28,6 +30,7 @@ public final class ContractDtos {
             @NotNull LocalDate startDate,
             @NotNull LocalDate endDate,
             @Valid PricingRules rules,
+            @DecimalMin(value = "0", message = "未抽检单价不能为负数") BigDecimal unsampledPrice,
             @Size(max = 1000) String remark) {
     }
 
@@ -37,6 +40,7 @@ public final class ContractDtos {
             @NotNull LocalDate startDate,
             @NotNull LocalDate endDate,
             @NotNull @Valid PricingRules rules,
+            @DecimalMin(value = "0", message = "未抽检单价不能为负数") BigDecimal unsampledPrice,
             @Size(max = 1000) String remark) {
     }
 
@@ -56,7 +60,7 @@ public final class ContractDtos {
                                String mySide, boolean awaitingMyConfirmation,
                                List<PriceTier> tiers, BigDecimal moistureThreshold,
                                BigDecimal moistureDeductionRate, BigDecimal moistureRejectThreshold,
-                               List<FleetItem> vehicles, List<FleetItem> drivers,
+                               BigDecimal unsampledPrice, List<FleetItem> vehicles, List<FleetItem> drivers,
                                String remark, Instant createdAt, Instant updatedAt) {
     }
 

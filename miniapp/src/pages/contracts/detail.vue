@@ -26,7 +26,7 @@
         <view v-else class="num"><text class="strong">{{ money(t.unitPrice) }}</text><text class="small muted"> 元/吨</text></view>
       </view>
     </view>
-    <view class="footnote">分界值归高一档。含水率超过 {{ c.moistureThreshold }}% 降价 {{ pct(c.moistureDeductionRate) }}%，超过 {{ c.moistureRejectThreshold }}% 拒收。</view>
+    <view class="footnote">分界值归高一档。含水率超过 {{ c.moistureThreshold }}% 降价 {{ pct(c.moistureDeductionRate) }}%，超过 {{ c.moistureRejectThreshold }}% 拒收。未抽检车次{{ c.unsampledPrice == null ? '结算时人工定价' : '按 ' + money(c.unsampledPrice) + ' 元/吨计价' }}，不扣含水率。</view>
 
     <block v-if="c.vehicles.length || c.drivers.length">
       <view class="section-title">车辆与司机</view>

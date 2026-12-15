@@ -50,8 +50,8 @@ public class SettlementService {
     }
 
     /**
-     * 按合同和期间生成结算单。纳入条件：期间内过磅、尚未进入该合同的有效结算单、已关联且已确认的检测报告。
-     * 不满足条件的地磅单在返回结果的 skipped 中列出原因。
+     * 按合同和期间生成结算单。纳入条件：期间内过磅、尚未进入该合同的有效结算单。
+     * 有已确认报告的按报告计价；没有报告或报告被退回的按未抽检计价；报告待确认的暂不结算，在 skipped 中列出。
      */
     @Transactional
     public SettlementDtos.SettlementView generate(Long myTenantId, SettlementDtos.GenerateRequest req) {
@@ -90,13 +90,10 @@ public class SettlementService {
                 continue;
             }
             QualityReport r = t.getQualityReportId() == null ? null : rs.get(t.getQualityReportId());
-            if (r == null) {
-                skipped.add(new SettlementDtos.Skipped(t.getTicketNo(), "未关联第三方检测报告"));
-                continue;
-            }
-            if (r.getStatus() != QualityReport.Status.CONFIRMED) {
+            if (r != null && r.getStatus() == QualityReport.Status.PENDING) {
+                // 报告待确认：本次不结算，确认后再结（需求 6.5）
                 skipped.add(new SettlementDtos.Skipped(t.getTicketNo(),
-                        "检测报告 " + r.getReportNo() + " " + r.getStatus().label()));
+                        "检测报告 " + r.getReportNo() + " 待焚烧厂确认"));
                 continue;
             }
             SettlementItem i = new SettlementItem();
@@ -104,14 +101,19 @@ public class SettlementService {
             i.setTicketId(t.getId());
             i.setContractId(c.getId());
             i.setNetWeight(t.getNetWeight());
-            i.setCalorificValue(r.getCalorificValue());
-            i.setMoisture(r.getMoisture());
-            i.apply(PricingEngine.quote(rules, r.getCalorificValue(), r.getMoisture(), t.getNetWeight()));
+            if (r != null && r.getStatus() == QualityReport.Status.CONFIRMED) {
+                i.setCalorificValue(r.getCalorificValue());
+                i.setMoisture(r.getMoisture());
+                i.apply(PricingEngine.quote(rules, r.getCalorificValue(), r.getMoisture(), t.getNetWeight()));
+            } else {
+                // 没有报告，或报告被退回：按未抽检处理
+                i.apply(PricingEngine.quoteUnsampled(c.getUnsampledPrice(), t.getNetWeight()));
+            }
             s.getItems().add(i);
         }
         if (s.getItems().isEmpty()) {
             String why = skipped.isEmpty() ? "该期间没有待结算的地磅单"
-                    : "该期间没有可结算的地磅单：" + skipped.size() + " 张缺少已确认的检测报告";
+                    : "该期间没有可结算的地磅单：" + skipped.size() + " 张的检测报告待确认";
             throw BizException.badRequest(why);
         }
         s.recalcTotals();
@@ -120,7 +122,7 @@ public class SettlementService {
         return view(s, myTenantId, skipped);
     }
 
-    /** “双方议定”档的明细填写议定单价（含水率扣减照常计算）。 */
+    /** 待定价明细（“双方议定”档、未约定单价的未抽检车次）填写单价；含水率扣减照常计算，未抽检不扣。 */
     @Transactional
     public SettlementDtos.SettlementView setNegotiatedPrice(Long id, Long itemId, Long myTenantId,
                                                             SettlementDtos.PriceRequest req) {
@@ -130,7 +132,7 @@ public class SettlementService {
         if (i.getResult() == Quote.Result.REJECTED) {
             throw BizException.badRequest("拒收明细不能填写单价");
         }
-        if (i.getResult() == Quote.Result.PRICED && !"议定价".equals(i.getNote())) {
+        if (i.getResult() == Quote.Result.PRICED && !PricingEngine.isManual(i.toQuote())) {
             throw BizException.badRequest("该明细已按合同价格计价，不能改价");
         }
         // 从原始报价（未议价）重新计算，避免重复扣减
@@ -146,7 +148,7 @@ public class SettlementService {
     public SettlementDtos.SettlementView confirm(Long id, Long myTenantId) {
         Settlement s = loadPending(id, myTenantId);
         if (s.hasNegotiation()) {
-            throw BizException.badRequest("还有“双方议定”档的明细未填写单价，不能确认");
+            throw BizException.badRequest("还有待定价的明细（双方议定档或未抽检）未填写单价，不能确认");
         }
         if (myTenantId.equals(s.getSellerTenantId())) {
             s.setSellerConfirmed(true);
