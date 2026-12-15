@@ -83,7 +83,7 @@ public class ContractService {
         c.setRemark(req.remark());
         c.setCreatedByTenantId(myTenantId);
         c.applyRules(req.rules() != null ? req.rules() : initialRules(type));
-        c.setUnsampledPrice(scale2(req.unsampledPrice()));
+        c.setQualifiedPrice(scale2(req.qualifiedPrice()));
         c.markEditedBy(myTenantId);
         contracts.save(c);
         // 主管签的合同自动分配给自己，否则签完就看不到了
@@ -107,7 +107,7 @@ public class ContractService {
         c.setEndDate(req.endDate());
         c.setRemark(req.remark());
         c.applyRules(req.rules());
-        c.setUnsampledPrice(scale2(req.unsampledPrice()));
+        c.setQualifiedPrice(scale2(req.qualifiedPrice()));
         c.markEditedBy(myTenantId);
         return view(c, myTenantId);
     }
@@ -117,6 +117,10 @@ public class ContractService {
         Contract c = loadVisible(id, myTenantId);
         if (c.getStatus() != Contract.Status.PENDING) {
             throw BizException.badRequest("合同当前状态为“" + c.getStatus().label() + "”，无需确认");
+        }
+        if (c.getQualifiedPrice() == null) {
+            // 早先创建、尚未生效的合同：须先修改合同填上合格单价
+            throw BizException.badRequest(ContractDtos.QUALIFIED_PRICE_REQUIRED);
         }
         if (myTenantId.equals(c.getSellerTenantId())) {
             c.setSellerConfirmed(true);
@@ -307,6 +311,6 @@ public class ContractService {
                 c.getType().label(), c.getWasteType(), c.getStartDate(), c.getEndDate(), c.getStatus(),
                 c.getStatus().label(), seller, buyer, me.equals(c.getSellerTenantId()) ? "SELLER" : "BUYER",
                 awaitingMe(c, me), r.tiers(), r.moistureThreshold(), r.moistureDeductionRate(),
-                r.moistureRejectThreshold(), c.getUnsampledPrice(), vs, ds, assigneeNames(c.getId(), me), c.getRemark(), c.getCreatedAt(), c.getUpdatedAt());
+                r.moistureRejectThreshold(), c.getQualifiedPrice(), vs, ds, assigneeNames(c.getId(), me), c.getRemark(), c.getCreatedAt(), c.getUpdatedAt());
     }
 }

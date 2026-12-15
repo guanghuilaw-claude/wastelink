@@ -129,7 +129,7 @@
         <div class="grid"><label><span>开始日期 *</span><input type="date" name="periodStart" required value="${monthStart()}"></label>
         <label><span>截止日期 *</span><input type="date" name="periodEnd" required value="${today()}"></label></div>
         <label><span>备注</span><input name="remark"></label>
-        <p class="hint">按过磅日期取期间内尚未结算的地磅单。没有检测报告（或报告被退回）的按未抽检计价；报告待焚烧厂确认的暂不结算。</p>`,
+        <p class="hint">按过磅日期取期间内尚未结算的地磅单。没有检测报告（或报告被退回）的视为合格，按合同合格单价计价、不扣含水率；报告待焚烧厂确认的暂不结算。</p>`,
         async form => {
           const v = formData(form);
           const s = await api('POST', '/api/settlements', { ...v, contractId: +v.contractId });

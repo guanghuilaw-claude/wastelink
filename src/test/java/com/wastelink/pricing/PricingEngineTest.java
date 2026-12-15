@@ -123,18 +123,19 @@ class PricingEngineTest {
     }
 
     @Test
-    void 未抽检_按合同未抽检单价且不扣含水率() {
+    void 未抽检_视为合格_按合同合格单价且不扣含水率() {
         Quote q = PricingEngine.quoteUnsampled(bd("55"), bd("12.345"));
         assertThat(q.result()).isEqualTo(Quote.Result.PRICED);
         assertThat(q.tierLabel()).isEqualTo("未抽检");
         assertThat(q.deductionRate()).isEqualByComparingTo("0");
         assertThat(q.unitPrice()).isEqualByComparingTo("55.00");
         assertThat(q.amount()).isEqualByComparingTo("678.98");   // 55 × 12.345 = 678.975 → 678.98
+        assertThat(q.note()).isEqualTo("未抽检，视为合格，按合格单价计价");
         assertThat(PricingEngine.isManual(q)).isFalse();
     }
 
     @Test
-    void 未抽检_合同未约定单价则待人工定价() {
+    void 未抽检_早先合同未填合格单价则待人工定价() {
         Quote q = PricingEngine.quoteUnsampled(null, bd("10"));
         assertThat(q.result()).isEqualTo(Quote.Result.NEGOTIATION);
         assertThat(q.amount()).isEqualByComparingTo("0");

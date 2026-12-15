@@ -16,12 +16,14 @@ import java.util.List;
 import java.util.Set;
 
 public final class ContractDtos {
+    static final String QUALIFIED_PRICE_REQUIRED = "请填写合格单价（未抽检的车次视为合格，按此单价结算）";
+
     private ContractDtos() {
     }
 
     /**
      * 新建合同。rules 不传时：供货合同带入平台默认价格模板；收购合同带入模板的档位结构和含水率规则，但单价留空由双方填写。
-     * unsampledPrice：未抽检车次单价，不填则未抽检车次在结算时人工定价（需求 6.5）。
+     * qualifiedPrice：合格单价，必填。检测为抽检，未抽检车次视为合格，按此单价计价、不扣含水率（需求 6.5）。
      */
     public record CreateRequest(
             @NotNull(message = "请选择合同对方") Long counterpartyTenantId,
@@ -30,7 +32,8 @@ public final class ContractDtos {
             @NotNull LocalDate startDate,
             @NotNull LocalDate endDate,
             @Valid PricingRules rules,
-            @DecimalMin(value = "0", message = "未抽检单价不能为负数") BigDecimal unsampledPrice,
+            @NotNull(message = QUALIFIED_PRICE_REQUIRED)
+            @DecimalMin(value = "0", message = "合格单价不能为负数") BigDecimal qualifiedPrice,
             @Size(max = 1000) String remark) {
     }
 
@@ -40,7 +43,8 @@ public final class ContractDtos {
             @NotNull LocalDate startDate,
             @NotNull LocalDate endDate,
             @NotNull @Valid PricingRules rules,
-            @DecimalMin(value = "0", message = "未抽检单价不能为负数") BigDecimal unsampledPrice,
+            @NotNull(message = QUALIFIED_PRICE_REQUIRED)
+            @DecimalMin(value = "0", message = "合格单价不能为负数") BigDecimal qualifiedPrice,
             @Size(max = 1000) String remark) {
     }
 
@@ -68,7 +72,7 @@ public final class ContractDtos {
                                String mySide, boolean awaitingMyConfirmation,
                                List<PriceTier> tiers, BigDecimal moistureThreshold,
                                BigDecimal moistureDeductionRate, BigDecimal moistureRejectThreshold,
-                               BigDecimal unsampledPrice, List<FleetItem> vehicles, List<FleetItem> drivers,
+                               BigDecimal qualifiedPrice, List<FleetItem> vehicles, List<FleetItem> drivers,
                                List<String> assignees, String remark, Instant createdAt, Instant updatedAt) {
     }
 

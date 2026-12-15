@@ -84,7 +84,7 @@
           <label><span>固废品类 *</span><input name="wasteType" required maxlength="100" value="造纸污泥"></label>
           <label><span>开始日期 *</span><input type="date" name="startDate" required value="${today()}"></label>
           <label><span>结束日期 *</span><input type="date" name="endDate" required value="${today(365)}"></label>
-          <label><span>未抽检单价（元/吨）</span><input type="number" name="unsampledPrice" min="0" step="0.01" placeholder="不填则结算时人工定价"></label>
+          <label><span>合格单价（元/吨） *</span><input type="number" name="qualifiedPrice" min="0" step="0.01" required placeholder="未抽检车次按此计价"></label>
         </div>
         <label><span>备注</span><textarea name="remark" rows="2" maxlength="1000"></textarea></label>
         <h3 style="margin-top:8px">价格与含水率规则</h3>
@@ -113,7 +113,7 @@
       e.preventDefault();
       const v = formData(f);
       const c = await api('POST', '/api/contracts', { ...v, counterpartyTenantId: +v.counterpartyTenantId,
-        unsampledPrice: numOrNull(v.unsampledPrice), rules: editor.read() });
+        qualifiedPrice: numOrNull(v.qualifiedPrice), rules: editor.read() });
       toast('合同已提交，等待对方确认');
       App.go('#/contracts/' + c.id);
     };
@@ -144,9 +144,9 @@
         ${editable ? '<p class="hint">合同待确认期间双方都可以修改；修改后需要对方重新确认。</p>' : ''}
         <div id="tiers"></div>
         <p style="margin-top:12px">${editable
-          ? `<label style="max-width:320px"><span>未抽检单价（元/吨）</span><input type="number" name="unsampledPrice" min="0" step="0.01" value="${esc(c.unsampledPrice ?? '')}" placeholder="不填则结算时人工定价"></label>`
-          : `<span class="muted">未抽检单价：</span>${c.unsampledPrice == null ? '未约定，结算时人工定价' : WL.money(c.unsampledPrice) + ' 元/吨'}`}
-          <span class="muted small" style="display:block">没有检测报告（或报告被退回）的车次按此单价计价，不扣含水率。</span></p>
+          ? `<label style="max-width:320px"><span>合格单价（元/吨） *</span><input type="number" name="qualifiedPrice" min="0" step="0.01" required value="${esc(c.qualifiedPrice ?? '')}" placeholder="未抽检车次按此计价"></label>`
+          : `<span class="muted">合格单价：</span>${c.qualifiedPrice == null ? '未填写（早先签的合同，未抽检车次结算时人工定价）' : WL.money(c.qualifiedPrice) + ' 元/吨'}`}
+          <span class="muted small" style="display:block">检测为抽检：没有检测报告（或报告被退回）的车次视为合格，按合格单价计价，不拒收、不扣含水率。</span></p>
         ${editable ? '<p style="margin-top:12px"><button class="btn">保存修改</button></p>' : ''}
       </form>
       <div class="card"><div class="row between"><h3>车辆与司机</h3>
@@ -166,7 +166,7 @@
         e.preventDefault();
         await api('PUT', '/api/contracts/' + id, { name: c.name, wasteType: c.wasteType, startDate: c.startDate,
           endDate: c.endDate, remark: c.remark, rules: editor.read(),
-          unsampledPrice: numOrNull(e.target.unsampledPrice.value) });
+          qualifiedPrice: numOrNull(e.target.qualifiedPrice.value) });
         toast('已保存，等待对方确认');
         App.route();
       };

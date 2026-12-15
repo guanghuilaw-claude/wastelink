@@ -149,7 +149,7 @@ class BusinessFlowIT {
         operator = ok(post("/api/auth/login"), null, Map.of("username", "chain_op", "password", "password123"))
                 .get("token").asText();
         call(post("/api/contracts"), operator, Map.of("counterpartyTenantId", plantId, "name", "x",
-                "wasteType", "造纸污泥", "startDate", "2026-12-01", "endDate", "2027-12-31"), 403);
+                "wasteType", "造纸污泥", "qualifiedPrice", 40, "startDate", "2026-12-01", "endDate", "2027-12-31"), 403);
         // 操作员不能管理账号
         call(post("/api/users"), operator, Map.of("username", "x_op", "password", "password123",
                 "displayName", "x", "role", "OPERATOR"), 403);
@@ -158,9 +158,18 @@ class BusinessFlowIT {
     @Test
     @Order(3)
     void 供货合同自动带入平台默认价格_双方确认后生效() throws Exception {
-        JsonNode c = ok(post("/api/contracts"), chain, Map.of("counterpartyTenantId", plantId,
+        // 合格单价必填：检测为抽检，未抽检车次视为合格，按合格单价结算
+        JsonNode missing = call(post("/api/contracts"), chain, Map.of("counterpartyTenantId", plantId,
                 "name", "2027 年度造纸污泥供货合同", "wasteType", "造纸污泥",
+                "startDate", "2026-12-01", "endDate", "2027-12-31"), 400);
+        assertThat(missing.get("message").asText()).contains("合格单价");
+        call(post("/api/contracts"), chain, Map.of("counterpartyTenantId", plantId,
+                "name", "x", "wasteType", "造纸污泥", "qualifiedPrice", -1,
+                "startDate", "2026-12-01", "endDate", "2027-12-31"), 400);
+        JsonNode c = ok(post("/api/contracts"), chain, Map.of("counterpartyTenantId", plantId,
+                "name", "2027 年度造纸污泥供货合同", "wasteType", "造纸污泥", "qualifiedPrice", 40,
                 "startDate", "2026-12-01", "endDate", "2027-12-31"));
+        assertThat(c.get("qualifiedPrice").decimalValue()).isEqualByComparingTo("40.00");
         supplyContract = c.get("id").asLong();
         assertThat(c.get("type").asText()).isEqualTo("SUPPLY");
         assertThat(c.at("/seller/tenantId").asLong()).isEqualTo(chainId);
@@ -184,7 +193,7 @@ class BusinessFlowIT {
     @Order(4)
     void 收购合同不带默认单价_由双方填写() throws Exception {
         JsonNode blank = ok(post("/api/contracts"), chain, Map.of("counterpartyTenantId", supplierId,
-                "name", "污泥收购合同", "wasteType", "造纸污泥",
+                "name", "污泥收购合同", "wasteType", "造纸污泥", "qualifiedPrice", 15,
                 "startDate", "2026-12-01", "endDate", "2027-12-31"));
         assertThat(blank.get("type").asText()).isEqualTo("PURCHASE");
         assertThat(blank.at("/seller/tenantId").asLong()).isEqualTo(supplierId);
@@ -196,9 +205,14 @@ class BusinessFlowIT {
                         Map.of("minCalorific", 0, "maxCalorific", 2200, "rejected", true),
                         Map.of("minCalorific", 2200, "unitPrice", 20, "rejected", false)},
                 "moistureThreshold", 46, "moistureDeductionRate", 0.10, "moistureRejectThreshold", 60);
+        // 修改时同样必填合格单价
+        call(put("/api/contracts/" + purchaseContract), supplier, Map.of(
+                "name", "污泥收购合同", "wasteType", "造纸污泥", "startDate", "2026-12-01",
+                "endDate", "2027-12-31", "rules", rules), 400);
         JsonNode edited = ok(put("/api/contracts/" + purchaseContract), supplier, Map.of(
                 "name", "污泥收购合同", "wasteType", "造纸污泥", "startDate", "2026-12-01",
-                "endDate", "2027-12-31", "rules", rules));
+                "endDate", "2027-12-31", "rules", rules, "qualifiedPrice", 18));
+        assertThat(edited.get("qualifiedPrice").decimalValue()).isEqualByComparingTo("18.00");
         assertThat(edited.at("/seller/confirmed").asBoolean()).isTrue();
         assertThat(edited.at("/buyer/confirmed").asBoolean()).isFalse();
         assertThat(ok(post("/api/contracts/" + purchaseContract + "/confirm"), chain, null).get("status").asText())
@@ -206,7 +220,7 @@ class BusinessFlowIT {
 
         // 不允许的组合（如供应链公司对供应链公司）不能签约
         call(post("/api/contracts"), chain, Map.of("counterpartyTenantId", chainId, "name", "x",
-                "wasteType", "x", "startDate", "2026-12-01", "endDate", "2027-12-31"), 400);
+                "wasteType", "x", "qualifiedPrice", 20, "startDate", "2026-12-01", "endDate", "2027-12-31"), 400);
     }
 
     @Test
@@ -465,14 +479,14 @@ class BusinessFlowIT {
     @Order(13)
     void 供应端直签焚烧厂_供货合同与结算() throws Exception {
         JsonNode c = ok(post("/api/contracts"), supplier, Map.of("counterpartyTenantId", plantId,
-                "name", "造纸污泥直供合同", "wasteType", "造纸污泥", "unsampledPrice", 45,
+                "name", "造纸污泥直供合同", "wasteType", "造纸污泥", "qualifiedPrice", 45,
                 "startDate", "2026-12-01", "endDate", "2027-12-31"));
         long direct = c.get("id").asLong();
         assertThat(c.get("type").asText()).isEqualTo("SUPPLY");
         assertThat(c.at("/seller/tenantId").asLong()).isEqualTo(supplierId);
         assertThat(c.at("/buyer/tenantId").asLong()).isEqualTo(plantId);
         assertThat(c.at("/tiers/2/unitPrice").decimalValue()).isEqualByComparingTo("60");
-        assertThat(c.get("unsampledPrice").decimalValue()).isEqualByComparingTo("45.00");
+        assertThat(c.get("qualifiedPrice").decimalValue()).isEqualByComparingTo("45.00");
         // 供应链公司看不到别人的直签合同
         call(get("/api/contracts/" + direct), chain, null, 404);
         ok(post("/api/contracts/" + direct + "/confirm"), plant, null);
@@ -484,7 +498,7 @@ class BusinessFlowIT {
                 .file(reportData(Map.of("reportNo", "ZQ-JC-1", "contractId", direct, "labName", "某检测中心",
                         "reportedOn", "2026-12-14", "calorificValue", 2800, "moisture", 40,
                         "ticketIds", new long[]{t.get("id").asLong()}))), plant, null);
-        // 未抽检车次：按合同未抽检单价 45 元，含水率不扣
+        // 未抽检车次：视为合格，按合同合格单价 45 元，含水率不扣
         ok(post("/api/tickets"), plant, Map.of("ticketNo", "ZQ-002", "contractId", direct,
                 "plateNo", "浙B66666", "driverName", "李师傅", "grossWeight", 20, "tareWeight", 10,
                 "weighedAt", "2026-12-14T10:00:00"));
@@ -504,12 +518,13 @@ class BusinessFlowIT {
         // 焚烧厂不能和焚烧厂签
         JsonNode other = registerApproved("plant2", "另一家焚烧厂", "INCINERATOR", "91330000000000009P");
         call(post("/api/contracts"), other.get("token").asText(), Map.of("counterpartyTenantId", plantId,
-                "name", "x", "wasteType", "x", "startDate", "2026-12-01", "endDate", "2027-12-31"), 400);
+                "name", "x", "wasteType", "x", "qualifiedPrice", 40, "startDate", "2026-12-01",
+                "endDate", "2027-12-31"), 400);
     }
 
     @Test
     @Order(14)
-    void 未抽检车次_无报告或报告退回按未抽检_待确认报告暂不结算() throws Exception {
+    void 未抽检车次_视为合格按合格单价_待确认报告暂不结算() throws Exception {
         long a = ok(post("/api/tickets"), plant, ticket("BD-101", 25, 10, "2026-12-14T08:00:00")).get("id").asLong();
         long b = ok(post("/api/tickets"), plant, ticket("BD-102", 22, 10, "2026-12-14T09:00:00")).get("id").asLong();
         long c = ok(post("/api/tickets"), plant, ticket("BD-103", 21, 10, "2026-12-14T10:00:00")).get("id").asLong();
@@ -523,26 +538,33 @@ class BusinessFlowIT {
                         "reportedOn", "2026-12-14", "calorificValue", 3500, "moisture", 40,
                         "ticketIds", new long[]{c}))), chain, null);
 
-        // 该供货合同未约定未抽检单价：BD-101（无报告）、BD-102（报告退回）待人工定价；BD-103 报告待确认，暂不结算
+        // 未抽检即视为合格：BD-101（无报告）、BD-102（报告退回）按合同合格单价 40 元计价，不拒收、不扣含水率；
+        // BD-103 报告待确认，暂不结算
         JsonNode s = ok(post("/api/settlements"), plant, Map.of("contractId", supplyContract,
                 "periodStart", "2026-12-01", "periodEnd", "2026-12-31"));
         long id = s.get("id").asLong();
         assertThat(s.get("items")).hasSize(2);
         assertThat(s.at("/skipped/0/ticketNo").asText()).isEqualTo("BD-103");
         for (String no : new String[]{"BD-101", "BD-102"}) {
-            assertThat(find(s, no).get("tierLabel").asText()).isEqualTo("未抽检");
-            assertThat(find(s, no).get("result").asText()).isEqualTo("NEGOTIATION");
+            JsonNode i = find(s, no);
+            assertThat(i.get("tierLabel").asText()).isEqualTo("未抽检");
+            assertThat(i.get("result").asText()).isEqualTo("PRICED");
+            assertThat(i.get("unitPrice").decimalValue()).isEqualByComparingTo("40.00");
+            assertThat(i.get("deductionRate").decimalValue()).isEqualByComparingTo("0");
+            assertThat(i.get("note").asText()).isEqualTo("未抽检，视为合格，按合格单价计价");
         }
-        assertThat(s.get("negotiationCount").asInt()).isEqualTo(2);
-        call(post("/api/settlements/" + id + "/confirm"), chain, null, 400);
-
-        for (String no : new String[]{"BD-101", "BD-102"}) {
-            s = ok(put("/api/settlements/" + id + "/items/" + find(s, no).get("id").asLong() + "/price"),
-                    plant, Map.of("basePrice", 40));
-        }
-        // 15 吨 × 40 + 12 吨 × 40，未抽检不扣含水率
+        assertThat(s.get("negotiationCount").asInt()).isZero();
+        // 15 吨 × 40 + 12 吨 × 40
         assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("1080.00");
-        assertThat(find(s, "BD-101").get("note").asText()).isEqualTo("未抽检，人工定价");
+
+        // 早先创建、没填合格单价的合同：补填前不能确认生效
+        long legacy = ok(post("/api/contracts"), chain, Map.of("counterpartyTenantId", plantId, "name", "旧合同",
+                "wasteType", "造纸污泥", "qualifiedPrice", 40, "startDate", "2026-12-01", "endDate", "2027-12-31"))
+                .get("id").asLong();
+        jdbc.update("UPDATE contract SET qualified_price = NULL WHERE id = ?", legacy);
+        assertThat(call(post("/api/contracts/" + legacy + "/confirm"), plant, null, 400).get("message").asText())
+                .contains("合格单价");
+        ok(post("/api/contracts/" + legacy + "/terminate"), chain, null);
         ok(post("/api/settlements/" + id + "/confirm"), chain, null);
         assertThat(ok(get("/api/settlements/" + id), plant, null).get("status").asText()).isEqualTo("CONFIRMED");
         assertThat(a).isPositive();
@@ -653,7 +675,7 @@ class BusinessFlowIT {
                 .get("token").asText();
         assertThat(ok(get("/api/contracts"), sup, null).get("total").asInt()).isZero();
         long mine = ok(post("/api/contracts"), sup, Map.of("counterpartyTenantId", supplierId, "name", "主管签的收购合同",
-                "wasteType", "造纸污泥", "startDate", "2026-12-01", "endDate", "2027-12-31")).get("id").asLong();
+                "wasteType", "造纸污泥", "qualifiedPrice", 15, "startDate", "2026-12-01", "endDate", "2027-12-31")).get("id").asLong();
         JsonNode supList = ok(get("/api/contracts"), sup, null);
         assertThat(supList.get("total").asInt()).isEqualTo(1);
         assertThat(supList.at("/items/0/id").asLong()).isEqualTo(mine);

@@ -64,7 +64,7 @@ public class SettlementService {
 
     /**
      * 按合同和期间生成结算单。纳入条件：期间内过磅、尚未进入该合同的有效结算单。
-     * 有已确认报告的按报告计价；没有报告或报告被退回的按未抽检计价；报告待确认的暂不结算，在 skipped 中列出。
+     * 有已确认报告的按报告计价；没有报告或报告被退回的视为合格、按合同合格单价计价；报告待确认的暂不结算，在 skipped 中列出。
      */
     @Transactional
     public SettlementDtos.SettlementView generate(Long myTenantId, SettlementDtos.GenerateRequest req) {
@@ -119,8 +119,8 @@ public class SettlementService {
                 i.setMoisture(r.getMoisture());
                 i.apply(PricingEngine.quote(rules, r.getCalorificValue(), r.getMoisture(), t.getNetWeight()));
             } else {
-                // 没有报告，或报告被退回：按未抽检处理
-                i.apply(PricingEngine.quoteUnsampled(c.getUnsampledPrice(), t.getNetWeight()));
+                // 没有报告，或报告被退回：未抽检视为合格，按合同合格单价计价
+                i.apply(PricingEngine.quoteUnsampled(c.getQualifiedPrice(), t.getNetWeight()));
             }
             s.getItems().add(i);
         }
@@ -140,7 +140,7 @@ public class SettlementService {
 
     /**
      * 人工填写或改动明细单价（需求 6.5、6.6）。
-     * 待定价明细（“双方议定”档、未约定单价的未抽检车次）直接填写；改动按规则算出的单价须写明原因。
+     * 待定价明细（“双方议定”档、早先未填合格单价的合同里的未抽检车次）直接填写；改动按规则算出的单价须写明原因。
      * 含水率扣减照常计算，未抽检不扣。
      */
     @Transactional

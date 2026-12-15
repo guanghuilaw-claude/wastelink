@@ -54,20 +54,23 @@ public final class PricingEngine {
     /** 人工定价后的备注 */
     public static final String NOTE_NEGOTIATED = "议定价";
     public static final String NOTE_UNSAMPLED_MANUAL = "未抽检，人工定价";
+    /** 未抽检按合格单价计价的备注 */
+    public static final String NOTE_UNSAMPLED = "未抽检，视为合格，按合格单价计价";
     /** 改动了按规则算出的单价（须写原因，原因记在结算单操作记录里） */
     public static final String NOTE_OVERRIDDEN = "人工改价";
 
     /**
-     * 未抽检车次（需求 6.5）：按合同的未抽检单价计价，不扣含水率；合同未约定未抽检单价则待人工定价。
+     * 未抽检车次（需求 6.5）：未抽检即视为合格，不拒收、不扣含水率，按合同的合格单价计价。
+     * 合格单价是合同必填项；只有早先签的合同可能为空，这类车次待人工定价。
      */
-    public static Quote quoteUnsampled(BigDecimal unsampledPrice, BigDecimal netWeight) {
-        if (unsampledPrice == null) {
+    public static Quote quoteUnsampled(BigDecimal qualifiedPrice, BigDecimal netWeight) {
+        if (qualifiedPrice == null) {
             return new Quote(Quote.Result.NEGOTIATION, UNSAMPLED, null, BigDecimal.ZERO, null,
-                    BigDecimal.ZERO.setScale(2), "未抽检，合同未约定未抽检单价，需人工定价");
+                    BigDecimal.ZERO.setScale(2), "未抽检，视为合格；合同未填合格单价，需人工定价");
         }
-        BigDecimal unit = unsampledPrice.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal unit = qualifiedPrice.setScale(2, RoundingMode.HALF_UP);
         return new Quote(Quote.Result.PRICED, UNSAMPLED, unit, BigDecimal.ZERO, unit,
-                unit.multiply(netWeight).setScale(2, RoundingMode.HALF_UP), "未抽检，按合同未抽检单价计价");
+                unit.multiply(netWeight).setScale(2, RoundingMode.HALF_UP), NOTE_UNSAMPLED);
     }
 
     /** 用人工议定的基准单价重新计价（仍按含水率规则扣减；未抽检车次不扣）。 */
