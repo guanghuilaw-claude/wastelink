@@ -4,7 +4,7 @@ package com.wastelink.settlement;
 public enum PricingBasis {
     /** 按关联的已确认检测报告（热值、含水率）计价 */
     SAMPLED("抽检"),
-    /** 未抽检：按合同约定的未抽检单价，未约定则人工填价 */
+    /** 未抽检：视为合格，按合同约定的合格单价计价 */
     UNSAMPLED("未抽检");
 
     private final String label;

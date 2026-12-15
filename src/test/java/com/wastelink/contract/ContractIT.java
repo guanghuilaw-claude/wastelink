@@ -23,6 +23,7 @@ class ContractIT extends IntegrationTestBase {
         m.put("wasteType", "造纸污泥");
         m.put("startDate", "2027-01-01");
         m.put("endDate", "2027-12-31");
+        m.put("unsampledUnitPrice", 60);
         return m;
     }
 
@@ -55,7 +56,7 @@ class ContractIT extends IntegrationTestBase {
         List<Map<String, Object>> t = (List<Map<String, Object>>) rule.get("tiers");
         t.get(2).put("price", 58);
         Resp edited = put("/api/contracts/" + id, plant.token(), Map.of("title", "改价", "startDate", "2027-01-01",
-                "endDate", "2027-12-31", "rule", rule));
+                "endDate", "2027-12-31", "unsampledUnitPrice", 60, "rule", rule));
         assertThat(edited.get("status").asString()).isEqualTo("DRAFT");
         post("/api/contracts/" + id + "/submit", plant.token(), null);
         Resp active = post("/api/contracts/" + id + "/confirm", sp.token(), null);
@@ -70,6 +71,18 @@ class ContractIT extends IntegrationTestBase {
         // 生效后不能再改
         assertThat(put("/api/contracts/" + id, plant.token(), Map.of("title", "x", "startDate", "2027-01-01",
                 "endDate", "2027-12-31", "rule", rule)).status()).isEqualTo(400);
+    }
+
+    @Test
+    void qualifiedPriceIsRequiredBeforeSubmit() throws Exception {
+        Session sp = register("SERVICE_PROVIDER", "合格价供应链");
+        Session plant = register("INCINERATOR", "合格价焚烧厂");
+        Map<String, Object> m = newContract("SUPPLY", plant.tenantId());
+        m.remove("unsampledUnitPrice");
+        long id = post("/api/contracts", sp.token(), m).id();
+        Resp r = post("/api/contracts/" + id + "/submit", sp.token(), null);
+        assertThat(r.status()).isEqualTo(400);
+        assertThat(r.get("message").asString()).isEqualTo("请填写未抽检车次的合格单价（未抽检视为合格，按此单价结算）");
     }
 
     @Test

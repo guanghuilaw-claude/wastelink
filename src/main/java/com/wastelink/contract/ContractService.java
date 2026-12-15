@@ -168,6 +168,7 @@ public class ContractService {
             throw BusinessException.badRequest("只有草稿状态的合同可以提交");
         }
         PriceTemplateService.validate(c.toRule());
+        requireQualifiedPrice(c);
         c.submit(me);
         return view(c, me);
     }
@@ -182,6 +183,7 @@ public class ContractService {
             throw BusinessException.badRequest("该合同当前不需要你方确认");
         }
         PriceTemplateService.validate(c.toRule());
+        requireQualifiedPrice(c);
         c.activate();
         return view(c, me);
     }
@@ -259,6 +261,13 @@ public class ContractService {
                         : new PriceTier(t.minKcal(), t.maxKcal(), TierType.NEGOTIATED, null))
                 .toList();
         return new PricingRule(tiers, def.moisture());
+    }
+
+    /** 检测为抽检，未抽检车次视为合格，按合同约定的合格单价结算，所以生效前必须约定。 */
+    private static void requireQualifiedPrice(Contract c) {
+        if (c.getUnsampledUnitPrice() == null) {
+            throw BusinessException.badRequest("请填写未抽检车次的合格单价（未抽检视为合格，按此单价结算）");
+        }
     }
 
     private Contract load(Long id, Long tenantId) {

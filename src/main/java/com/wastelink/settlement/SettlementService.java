@@ -50,7 +50,7 @@ import com.wastelink.weighbill.WeighbillRepository;
 
 /**
  * 结算：重量取焚烧厂地磅单净重。检测为抽检：关联了已确认检测报告的磅单按报告热值、含水率套合同价格规则；
- * 未抽检的磅单按合同约定的未抽检单价，未约定则人工填价。
+ * 未抽检的磅单视为合格（不拒收、不扣含水率），按合同约定的合格单价计价。
  *
  * <p>流程：生成草稿 →（填价、移除明细、修正磅单）→ 提交（按最新数据重算）→ 双方各自确认 → 已确认。
  * 已确认的结算单不能作废；如需修改，一方申请、另一方同意后回到草稿，改完再由双方重新确认。
@@ -238,7 +238,7 @@ public class SettlementService {
         s.recalculate();
         long missing = s.linesNeedingPrice();
         if (missing > 0) {
-            throw BusinessException.badRequest("还有 " + missing + " 条明细未定价（议定档或未抽检且合同未约定单价）");
+            throw BusinessException.badRequest("还有 " + missing + " 条明细未定价（双方议定档）");
         }
         s.submit();
         log(s, cu, "SUBMIT", "合计 " + s.getTotalAmount().toPlainString() + " 元");
@@ -378,9 +378,9 @@ public class SettlementService {
         BigDecimal unsampled = c.getUnsampledUnitPrice();
         PriceQuote q = unsampled != null
                 ? new PriceQuote(PriceQuote.Outcome.PRICED, null, unsampled, null,
-                        unsampled.setScale(2, RoundingMode.HALF_UP), "未抽检，按合同约定的未抽检单价计价")
+                        unsampled.setScale(2, RoundingMode.HALF_UP), "未抽检，视为合格，按合同约定的合格单价计价")
                 : new PriceQuote(PriceQuote.Outcome.NEEDS_PRICE, null, null, null, null,
-                        "未抽检，合同未约定未抽检单价，需人工填价");
+                        "未抽检，视为合格，但合同未约定合格单价，需人工填价");
         line.price(w.getNetTon(), PricingBasis.UNSAMPLED, null, null, null, q);
     }
 

@@ -68,7 +68,7 @@ public class Contract extends BaseEntity {
     @Column(name = "moisture_reject_threshold")
     private BigDecimal moistureRejectThreshold;
 
-    /** 未抽检磅单的单价（元/吨）。为空表示未约定，结算时需人工填价。 */
+    /** 未抽检车次的合格单价（元/吨）：未抽检视为合格，按此单价结算。合同提交和确认时必填。 */
     @Column(name = "unsampled_unit_price")
     private BigDecimal unsampledUnitPrice;
 

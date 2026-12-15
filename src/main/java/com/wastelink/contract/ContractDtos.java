@@ -24,7 +24,7 @@ public final class ContractDtos {
 
     /**
      * 新建合同。rule 留空时：供货合同带入平台默认价格模板；收购合同带入默认档位分界，单价待双方填写。
-     * unsampledUnitPrice：检测为抽检，未抽检磅单按此单价结算；留空则结算时人工填价。
+     * unsampledUnitPrice：未抽检车次视为合格，按此单价结算；草稿可留空，提交前必须填写。
      */
     public record CreateContractRequest(
             @NotNull(message = "请选择合同类型") ContractType type,
@@ -35,7 +35,7 @@ public final class ContractDtos {
             @NotNull(message = "请填写开始日期") LocalDate startDate,
             @NotNull(message = "请填写结束日期") LocalDate endDate,
             @Size(max = 1000) String remark,
-            @DecimalMin(value = "0", message = "未抽检单价不能为负数") @Digits(integer = 10, fraction = 2) BigDecimal unsampledUnitPrice,
+            @DecimalMin(value = "0", message = "合格单价不能为负数") @Digits(integer = 10, fraction = 2) BigDecimal unsampledUnitPrice,
             @Valid RuleDto rule) {
     }
 
@@ -45,7 +45,7 @@ public final class ContractDtos {
             @NotNull LocalDate startDate,
             @NotNull LocalDate endDate,
             @Size(max = 1000) String remark,
-            @DecimalMin(value = "0", message = "未抽检单价不能为负数") @Digits(integer = 10, fraction = 2) BigDecimal unsampledUnitPrice,
+            @DecimalMin(value = "0", message = "合格单价不能为负数") @Digits(integer = 10, fraction = 2) BigDecimal unsampledUnitPrice,
             @NotNull @Valid RuleDto rule) {
     }
 

@@ -59,6 +59,7 @@ class SettlementFlowIT extends IntegrationTestBase {
         m.put("wasteType", "造纸污泥");
         m.put("startDate", "2027-01-01");
         m.put("endDate", "2027-12-31");
+        m.put("unsampledUnitPrice", 60);   // 未抽检视为合格，按 60 元/吨
         if (rule != null) {
             m.put("rule", rule);
         }
@@ -104,31 +105,28 @@ class SettlementFlowIT extends IntegrationTestBase {
         assertThat(post("/api/inspection-reports/" + r1.id() + "/confirm", sp.token(), null).status()).isEqualTo(403);
         post("/api/inspection-reports/" + r1.id() + "/confirm", plant.token(), null);
 
-        // 报告 2 待确认 → BD003 暂不纳入；BD004 未抽检也纳入（合同未约定未抽检单价 → 待定价）
+        // 报告 2 待确认 → BD003 暂不纳入；BD004 未抽检视为合格，按合格单价 60 元/吨
         Resp s = post("/api/settlements", sp.token(), Map.of("contractId", supplyId,
                 "periodStart", "2027-01-01", "periodEnd", "2027-01-31"));
         assertThat(s.status()).as(s.body().toString()).isEqualTo(201);
         assertThat(s.get("lines").size()).isEqualTo(3);
         assertThat(s.get("skipped").toString()).contains("BD003", "检测报告待焚烧厂确认");
-        // 30.220 × 54 = 1631.88；25.500 × 54 = 1377.00
-        assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("3008.88");
+        // 30.220 × 54 = 1631.88；25.500 × 54 = 1377.00；26.000 × 60 = 1560.00
+        assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("4568.88");
         JsonNode unsampled = s.get("lines").get(2);
         assertThat(unsampled.get("basisLabel").asString()).isEqualTo("未抽检");
-        assertThat(unsampled.get("outcome").asString()).isEqualTo("NEEDS_PRICE");
-        assertThat(unsampled.get("lhvKcal").isNull()).isTrue();
+        assertThat(unsampled.get("outcome").asString()).isEqualTo("PRICED");
+        assertThat(unsampled.get("discountRate").isNull()).isTrue();
+        assertThat(unsampled.get("note").asString()).isEqualTo("未抽检，视为合格，按合同约定的合格单价计价");
         long s1 = s.id();
-
-        Resp blocked = post("/api/settlements/" + s1 + "/submit", sp.token(), null);
-        assertThat(blocked.get("message").asString()).contains("1 条明细未定价");
 
         // 改动按规则算出的价格必须写原因
         long sampledLine = s.get("lines").get(0).get("id").asLong();
         assertThat(put("/api/settlements/" + s1 + "/lines/" + sampledLine + "/price", sp.token(),
                 Map.of("unitPrice", 58)).status()).isEqualTo(400);
-
-        Resp priced = put("/api/settlements/" + s1 + "/lines/" + unsampled.get("id").asLong() + "/price",
-                sp.token(), Map.of("unitPrice", 50));
-        assertThat(priced.get("totalAmount").decimalValue()).isEqualByComparingTo("4308.88");
+        Resp priced = put("/api/settlements/" + s1 + "/lines/" + sampledLine + "/price", sp.token(),
+                Map.of("unitPrice", 58, "reason", "双方协商"));
+        assertThat(priced.get("totalAmount").decimalValue()).isEqualByComparingTo("4689.76");   // 30.22 × 58 = 1752.76
 
         // 确认报告 2 后生成第二张：BD003 议定档
         post("/api/inspection-reports/" + r2 + "/confirm", plant.token(), null);
@@ -157,19 +155,20 @@ class SettlementFlowIT extends IntegrationTestBase {
         Resp again = post("/api/settlements", sp.token(), Map.of("contractId", supplyId,
                 "periodStart", "2027-01-01", "periodEnd", "2027-01-31"));
         assertThat(again.get("lines").size()).isEqualTo(3);
+        assertThat(again.get("totalAmount").decimalValue()).isEqualByComparingTo("4568.88");
 
         var csv = mvc.perform(MockMvcRequestBuilders.get("/api/settlements/" + again.id() + "/export")
                 .header("Authorization", "Bearer " + sp.token())).andReturn().getResponse();
         assertThat(csv.getContentAsString(StandardCharsets.UTF_8))
-                .contains("BD001", "抽检", "1631.88", "BD004", "未抽检", "合计金额(元),3008.88");
+                .contains("BD001", "抽检", "1631.88", "BD004", "未抽检", "1560.00", "合计金额(元),4568.88");
 
-        // 报表：默认只统计已确认（2700）；含未确认再加 3008.88，未抽检单列
+        // 报表：默认只统计已确认（2700）；含未确认再加 4568.88，未抽检单列
         Resp byTier = get("/api/reports/summary?groupBy=TIER&from=2027-01-01&to=2027-01-31", sp.token());
         assertThat(byTier.get("total").get("amount").decimalValue()).isEqualByComparingTo("2700.00");
         assertThat(byTier.get("rows").get(0).get("label").asString()).isEqualTo("5000 大卡及以上");
         Resp all = get("/api/reports/summary?groupBy=TIER&from=2027-01-01&to=2027-01-31&includePending=true",
                 sp.token());
-        assertThat(all.get("total").get("amount").decimalValue()).isEqualByComparingTo("5708.88");
+        assertThat(all.get("total").get("amount").decimalValue()).isEqualByComparingTo("7268.88");
         assertThat(all.get("rows").get(0).get("label").asString()).isEqualTo("2500–3000 大卡（不含 3000）");
         assertThat(all.get("rows").get(2).get("label").asString()).isEqualTo("未抽检");
         Resp plantView = get("/api/reports/summary?groupBy=COUNTERPARTY&direction=PURCHASES&from=2027-01-01"
@@ -180,7 +179,7 @@ class SettlementFlowIT extends IntegrationTestBase {
 
     @Test
     void confirmedSettlementCanOnlyBeAmendedWithBothParties() throws Exception {
-        // 合同约定未抽检单价 55 元/吨
+        // 合同约定未抽检（视为合格）单价 55 元/吨
         Map<String, Object> m = contract("SUPPLY", plant.tenantId(), null);
         m.put("unsampledUnitPrice", 55);
         long cid = post("/api/contracts", sp.token(), m).id();
@@ -195,7 +194,7 @@ class SettlementFlowIT extends IntegrationTestBase {
         Resp s = post("/api/settlements", sp.token(), Map.of("contractId", cid,
                 "periodStart", "2027-06-01", "periodEnd", "2027-06-30"));
         long id = s.id();
-        assertThat(s.get("lines").get(0).get("note").asString()).contains("未抽检单价");
+        assertThat(s.get("lines").get(0).get("note").asString()).contains("视为合格");
         assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("1650.00");   // 30 × 55
         post("/api/settlements/" + id + "/submit", sp.token(), null);
         post("/api/settlements/" + id + "/confirm", sp.token(), null);
