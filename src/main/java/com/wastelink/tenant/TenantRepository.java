@@ -14,10 +14,15 @@ public interface TenantRepository extends JpaRepository<Tenant, Long> {
     @Query("""
             SELECT t FROM Tenant t
             WHERE (:type IS NULL OR t.type = :type)
+              AND (:status IS NULL OR t.status = :status)
               AND (:kw IS NULL OR t.name LIKE CONCAT('%', CAST(:kw AS string), '%'))
             ORDER BY t.id DESC
             """)
-    Page<Tenant> search(TenantType type, String kw, Pageable pageable);
+    Page<Tenant> search(TenantType type, Tenant.Status status, String kw, Pageable pageable);
+
+    java.util.Optional<Tenant> findByCreditCode(String creditCode);
+
+    long countByStatus(Tenant.Status status);
 
     @Query("""
             SELECT t FROM Tenant t

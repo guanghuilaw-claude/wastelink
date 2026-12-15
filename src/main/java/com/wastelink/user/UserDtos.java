@@ -41,6 +41,10 @@ public final class UserDtos {
     public record LoginResponse(String token, long expiresIn, AccountInfo account) {
     }
 
+    /** 注册结果：企业进入待审核，审核通过后才能登录 */
+    public record RegisterResponse(Long tenantId, String status, String message) {
+    }
+
     public record CompanyInfo(
             @NotBlank(message = "企业名称不能为空") @Size(max = 200) String name,
             @NotNull(message = "请选择企业角色") TenantType type,

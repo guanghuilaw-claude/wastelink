@@ -69,42 +69,72 @@ class BusinessFlowIT {
     }
 
     JsonNode register(String user, String company, String type, String code) throws Exception {
-        return ok(post("/api/auth/register"), null, Map.of(
+        JsonNode r = ok(post("/api/auth/register"), null, Map.of(
                 "company", Map.of("name", company, "type", type, "creditCode", code),
                 "username", user, "password", "password123", "displayName", user + "负责人"));
+        assertThat(r.get("status").asText()).isEqualTo("PENDING_REVIEW");
+        return r;
+    }
+
+    /** 注册 → 平台审核通过 → 登录，返回登录结果 */
+    JsonNode registerApproved(String user, String company, String type, String code) throws Exception {
+        long id = register(user, company, type, code).get("tenantId").asLong();
+        ok(post("/api/admin/tenants/" + id + "/approve"), admin, null);
+        return ok(post("/api/auth/login"), null, Map.of("username", user, "password", "password123"));
     }
 
     // ---------- flow ----------
 
     @Test
     @Order(1)
-    void 注册三方企业并统一登录() throws Exception {
-        JsonNode s = register("supplier1", "某某造纸厂", "SUPPLIER", "91330000000000001A");
+    void 注册三方企业_平台审核后统一登录() throws Exception {
+        // 平台管理员走同一个登录入口
+        admin = ok(post("/api/auth/login"), null, Map.of("username", "admin", "password", "admin-test-pass"))
+                .get("token").asText();
+
+        // 注册后待审核，不能登录
+        long sid = register("supplier1", "某某造纸厂", "SUPPLIER", "91330000000000001A").get("tenantId").asLong();
+        JsonNode denied = call(post("/api/auth/login"), null,
+                Map.of("username", "supplier1", "password", "password123"), 401);
+        assertThat(denied.get("message").asText()).contains("审核中");
+        assertThat(ok(get("/api/admin/tenants/pending-count"), admin, null).asLong()).isEqualTo(1);
+        JsonNode pending = ok(get("/api/admin/tenants?status=PENDING_REVIEW"), admin, null);
+        assertThat(pending.get("total").asLong()).isEqualTo(1);
+        // 审核中不能重复注册
+        call(post("/api/auth/register"), null, Map.of(
+                "company", Map.of("name", "重复", "type", "SUPPLIER", "creditCode", "91330000000000001A"),
+                "username", "dup1", "password", "password123", "displayName", "x"), 409);
+
+        // 不通过必须写原因；企业登录时看到原因
+        call(post("/api/admin/tenants/" + sid + "/reject"), admin, Map.of("reason", " "), 400);
+        ok(post("/api/admin/tenants/" + sid + "/reject"), admin, Map.of("reason", "营业执照名称与填写不一致"));
+        JsonNode rejected = call(post("/api/auth/login"), null,
+                Map.of("username", "supplier1", "password", "password123"), 401);
+        assertThat(rejected.get("message").asText()).contains("营业执照名称与填写不一致");
+        // 已处理的不能再审；未审核通过的不能直接启用
+        call(post("/api/admin/tenants/" + sid + "/approve"), admin, null, 409);
+        call(post("/api/admin/tenants/" + sid + "/status"), admin, Map.of("status", "ACTIVE"), 409);
+
+        // 修改资料后用同一信用代码重新注册，审核通过后登录
+        JsonNode s = registerApproved("supplier1", "某某造纸厂", "SUPPLIER", "91330000000000001A");
         supplier = s.get("token").asText();
         supplierId = s.at("/account/tenantId").asLong();
         assertThat(s.at("/account/role").asText()).isEqualTo("OWNER");
 
-        JsonNode c = register("chain1", "某某供应链服务公司", "SUPPLY_CHAIN", "91330000000000002B");
+        JsonNode c = registerApproved("chain1", "某某供应链服务公司", "SUPPLY_CHAIN", "91330000000000002B");
         chain = c.get("token").asText();
         chainId = c.at("/account/tenantId").asLong();
 
-        JsonNode p = register("plant1", "某某垃圾焚烧发电厂", "INCINERATOR", "91330000000000003C");
+        JsonNode p = registerApproved("plant1", "某某垃圾焚烧发电厂", "INCINERATOR", "91330000000000003C");
         plant = p.get("token").asText();
         plantId = p.at("/account/tenantId").asLong();
-
-        // 统一登录入口
-        JsonNode login = ok(post("/api/auth/login"), null, Map.of("username", "plant1", "password", "password123"));
-        assertThat(login.at("/account/tenantTypeLabel").asText()).isEqualTo("垃圾焚烧厂");
+        assertThat(p.at("/account/tenantTypeLabel").asText()).isEqualTo("垃圾焚烧厂");
         call(post("/api/auth/login"), null, Map.of("username", "plant1", "password", "wrong-pass"), 401);
 
         // 信用代码重复不能再注册
         call(post("/api/auth/register"), null, Map.of(
                 "company", Map.of("name", "重复", "type", "SUPPLIER", "creditCode", "91330000000000001A"),
                 "username", "dup1", "password", "password123", "displayName", "x"), 409);
-
-        // 平台管理员走同一个登录入口
-        admin = ok(post("/api/auth/login"), null, Map.of("username", "admin", "password", "admin-test-pass"))
-                .get("token").asText();
     }
 
     @Test

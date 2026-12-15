@@ -27,6 +27,8 @@ nav a {
 nav a svg { width: 18px; height: 18px; flex: none; stroke: var(--accent-text); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 nav a:hover { background: var(--fill); text-decoration: none; }
 nav a.on { background: var(--accent-tint); color: var(--ok); font-weight: 600; }
+.nav-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; background: #ff9500; color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.nav-badge:empty { display: none; }
 .logout { margin-top: auto; display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--label-2); font-size: 13px; }
 .logout:hover { background: var(--fill); text-decoration: none; }
 

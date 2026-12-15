@@ -32,10 +32,21 @@ public class AuthService {
     }
 
     @Transactional
-    public UserDtos.LoginResponse register(UserDtos.RegisterRequest req) {
+    public UserDtos.RegisterResponse register(UserDtos.RegisterRequest req) {
         var c = req.company();
-        if (tenants.existsByCreditCode(c.creditCode())) {
-            throw BizException.conflict("该统一社会信用代码已注册，请联系企业负责人为你开通账号");
+        var existing = tenants.findByCreditCode(c.creditCode());
+        if (existing.isPresent()) {
+            Tenant old = existing.get();
+            if (old.getStatus() == Tenant.Status.PENDING_REVIEW) {
+                throw BizException.conflict("该企业的注册正在审核中，请耐心等待");
+            }
+            if (old.getStatus() != Tenant.Status.REJECTED) {
+                throw BizException.conflict("该统一社会信用代码已注册，请联系企业负责人为你开通账号");
+            }
+            // 上次审核未通过：作废旧申请，按本次填写的资料重新提交。未通过的企业不可能签过合同。
+            users.deleteByTenantId(old.getId());
+            tenants.delete(old);
+            tenants.flush();
         }
         if (users.existsByUsername(req.username())) {
             throw BizException.conflict("用户名已被使用");
@@ -56,9 +67,9 @@ public class AuthService {
         u.setDisplayName(req.displayName().trim());
         u.setPhone(req.phone());
         u.setRole(UserRole.OWNER);
-        u.setLastLoginAt(Instant.now());
         users.save(u);
-        return token(u, t);
+        return new UserDtos.RegisterResponse(t.getId(), t.getStatus().name(),
+                "注册已提交，平台审核通过后即可用账号 " + u.getUsername() + " 登录");
     }
 
     @Transactional
@@ -127,8 +138,13 @@ public class AuthService {
             return null;
         }
         Tenant t = tenants.findById(u.getTenantId()).orElseThrow();
-        if (t.getStatus() != Tenant.Status.ACTIVE) {
-            throw new BadCredentialsException("企业已停用，请联系平台");
+        switch (t.getStatus()) {
+            case ACTIVE -> {
+            }
+            case PENDING_REVIEW -> throw new BadCredentialsException("企业注册正在审核中，审核通过后即可登录");
+            case REJECTED -> throw new BadCredentialsException("企业注册未通过审核：" + t.getReviewNote()
+                    + "。请修改资料后重新注册");
+            case DISABLED -> throw new BadCredentialsException("企业已停用，请联系平台");
         }
         return t;
     }

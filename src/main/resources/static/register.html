@@ -53,7 +53,8 @@
         <label><span>手机号（选填）</span><input name="phone" type="tel" maxlength="30" autocomplete="tel"></label>
       </div>
     </div>
-    <button class="btn submit" type="submit">注册并登录</button>
+    <p class="hint">提交后由平台核对企业资料，审核通过即可用上面设置的账号登录。</p>
+    <button class="btn submit" type="submit">提交注册</button>
   </form>
 </main>
 <script src="/js/api.js"></script>
@@ -68,8 +69,12 @@
     };
     try {
       const data = await WL.api('POST', '/api/auth/register', body, { noRedirect: true });
-      WL.saveLogin(data);
-      location.href = '/app.html';
+      // 注册后进入平台审核，审核通过前不能登录
+      e.target.outerHTML = `<div class="card done"><h2>注册已提交</h2>
+        <p>${WL.esc(data.message)}。</p>
+        <p class="muted small">审核一般在 1 个工作日内完成。如果审核未通过，用这个账号登录时会看到原因，修改资料后可以重新注册。</p>
+        <p><a class="btn" href="/">返回首页</a></p></div>`;
+      window.scrollTo(0, 0);
     } catch { /* 已提示 */ }
   });
 </script>

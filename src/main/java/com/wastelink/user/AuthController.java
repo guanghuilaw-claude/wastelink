@@ -20,7 +20,7 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ApiResponse<UserDtos.LoginResponse> register(@Valid @RequestBody UserDtos.RegisterRequest req) {
+    public ApiResponse<UserDtos.RegisterResponse> register(@Valid @RequestBody UserDtos.RegisterRequest req) {
         return ApiResponse.ok(auth.register(req));
     }
 
