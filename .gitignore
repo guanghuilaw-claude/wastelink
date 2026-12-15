@@ -6,3 +6,4 @@ data/
 miniapp/node_modules/
 miniapp/dist/
 miniapp/.env*.local
+.claude/settings.local.json
