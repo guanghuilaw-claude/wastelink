@@ -116,7 +116,7 @@
         <tbody>${page.items.map(s => `<tr class="click" data-h="#/settlements/${s.id}">
           <td>${esc(s.settlementNo)}</td><td class="wrap">${esc(s.contractName)}</td><td class="wrap">${esc(s.sellerName)} → ${esc(s.buyerName)}</td>
           <td>${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${ton(s.totalNetWeight)}</td><td class="num">${money(s.totalAmount)}</td>
-          <td>${App.statusTag(s.status, s.statusLabel)} ${s.negotiationCount ? `<span class="tag warn">${s.negotiationCount} 条待定价</span>` : ''} ${s.awaitingMyConfirmation ? '<span class="tag warn">待我确认</span>' : ''}</td></tr>`).join('')}
+          <td>${App.statusTag(s.status, s.statusLabel)} ${s.negotiationCount ? `<span class="tag warn">${s.negotiationCount} 条待定价</span>` : ''} ${s.awaitingMyConfirmation ? '<span class="tag warn">待我确认</span>' : ''} ${s.changeRequest ? `<span class="tag warn">${s.changeRequest.byMe ? '已申请修改' : '对方申请修改'}</span>` : ''}</td></tr>`).join('')}
         </tbody></table></div>` : '<div class="card empty">还没有结算单</div>'}`;
     WL.bindSegmented(main, 'st', v => App.go('#/settlements?status=' + v));
     bindRowLinks(main);
@@ -129,7 +129,7 @@
         <div class="grid"><label><span>开始日期 *</span><input type="date" name="periodStart" required value="${monthStart()}"></label>
         <label><span>截止日期 *</span><input type="date" name="periodEnd" required value="${today()}"></label></div>
         <label><span>备注</span><input name="remark"></label>
-        <p class="hint">按过磅日期取期间内尚未结算的地磅单；没有已确认检测报告的磅单会被跳过。</p>`,
+        <p class="hint">按过磅日期取期间内尚未结算的地磅单。没有检测报告（或报告被退回）的按未抽检计价；报告待焚烧厂确认的暂不结算。</p>`,
         async form => {
           const v = formData(form);
           const s = await api('POST', '/api/settlements', { ...v, contractId: +v.contractId });
@@ -140,7 +140,8 @@
   };
 
   async function settlementDetail(main, id) {
-    const s = await api('GET', '/api/settlements/' + id);
+    const [s, logs] = await Promise.all([api('GET', '/api/settlements/' + id), api('GET', `/api/settlements/${id}/logs`)]);
+    const cr = s.changeRequest;
     const skipped = JSON.parse(sessionStorage.getItem('wl_skipped_' + id) || '[]');
     sessionStorage.removeItem('wl_skipped_' + id);
     const pending = s.status === 'PENDING' && App.isManager;
@@ -150,7 +151,14 @@
       <div class="card">
         <div class="row between"><div>${App.statusTag(s.status, s.statusLabel)} <span class="muted">${esc(s.contractNo)} ${esc(s.contractName)}</span></div>
           <div>${pending && s.awaitingMyConfirmation ? `<button class="btn" id="ok" ${s.negotiationCount ? 'disabled title="还有待定价明细"' : ''}>确认结算单</button>` : ''}
-               ${pending ? '<button class="btn danger" id="cancel">作废</button>' : ''}</div></div>
+               ${pending && !s.confirmedOnce ? '<button class="btn danger" id="cancel">作废</button>' : ''}
+               ${s.status === 'CONFIRMED' && !cr && App.isManager ? '<button class="btn ghost" id="change">申请修改</button>' : ''}</div></div>
+        ${cr ? `<div class="note" style="margin:16px 0 0">
+            <b>${cr.byMe ? '已申请修改，等待对方同意' : esc(cr.requestedBy) + ' 申请修改这张已确认的结算单'}</b>
+            <div>原因：${esc(cr.reason)}</div>
+            ${!cr.byMe && App.isManager ? `<p style="margin:10px 0 0"><button class="btn sm" id="crYes">同意修改</button> <button class="btn sm ghost" id="crNo">不同意</button>
+              <span class="small">同意后结算单回到待确认，双方需重新确认；不同意则保持已确认。</span></p>` : ''}</div>` : ''}
+        ${pending && s.confirmedOnce ? '<div class="note" style="margin:16px 0 0">这张结算单确认过，已按双方同意回到待确认。改完单价后双方重新确认；确认过的结算单不能作废。</div>' : ''}
         <div class="grid" style="margin-top:16px">
           <div><span class="muted small">卖方</span><div>${esc(s.sellerName)} ${s.sellerConfirmed ? '<span class="tag ok">已确认</span>' : '<span class="tag warn">未确认</span>'}</div></div>
           <div><span class="muted small">买方</span><div>${esc(s.buyerName)} ${s.buyerConfirmed ? '<span class="tag ok">已确认</span>' : '<span class="tag warn">未确认</span>'}</div></div>
@@ -167,18 +175,39 @@
           <td class="num">${i.calorificValue ?? '—'}</td><td class="num">${i.moisture == null ? '—' : i.moisture + '%'}</td><td>${esc(i.tierLabel)}</td>
           <td class="num">${money(i.basePrice)}</td><td class="num">${Number(i.deductionRate) ? (i.deductionRate * 100).toFixed(0) + '%' : ''}</td>
           <td class="num">${money(i.unitPrice)}</td><td class="num"><b>${money(i.amount)}</b></td>
-          <td class="wrap">${App.resultTag(i.result)} ${pending && (i.result === 'NEGOTIATION' || MANUAL.includes(i.note)) ? `<button class="btn sm ghost" data-price="${i.id}">${i.result === 'NEGOTIATION' ? '填写单价' : '改价'}</button>` : ''}
+          <td class="wrap">${App.resultTag(i.result)} ${pending && i.result !== 'REJECTED' ? `<button class="btn sm ghost" data-price="${i.id}" data-rule="${i.result === 'PRICED' && !MANUAL.includes(i.note) ? 1 : ''}">${i.result === 'NEGOTIATION' ? '填写单价' : '改价'}</button>` : ''}
               ${i.note && i.note !== '议定价' ? `<div class="muted small">${esc(i.note)}</div>` : ''}</td></tr>`).join('')}
-        </tbody></table></div>`;
+        </tbody></table></div>
+      <div class="card"><h3>操作记录</h3>
+        <p class="muted small">每一步操作都会记录，不能修改或删除。</p>
+        <ol class="log">${logs.map(l => `<li><div class="row between"><b>${esc(l.actionLabel)}</b><span class="muted small">${dt(l.createdAt)}</span></div>
+          <div class="muted small">${esc(l.tenantName)} · ${esc(l.operator)}</div>
+          ${l.detail ? `<div>${esc(l.detail)}</div>` : ''}${l.reason ? `<div>原因：${esc(l.reason)}</div>` : ''}</li>`).join('')}</ol>
+      </div>`;
     const q = sel => main.querySelector(sel);
+    if (q('#change')) q('#change').onclick = async () => {
+      const reason = await WL.ask('申请修改已确认的结算单', '修改原因（对方同意后结算单回到待确认）', { required: true, confirmText: '提交申请' });
+      if (!reason) return;
+      await api('POST', `/api/settlements/${id}/change-request`, { reason }); toast('已提交，等待对方同意'); App.route();
+    };
+    if (q('#crYes')) q('#crYes').onclick = () => App.confirmDo('同意修改？', '结算单回到待确认，原有的双方确认作废，改完后双方需重新确认。', '同意修改', async () => {
+      await api('POST', `/api/settlements/${id}/change-request/approve`); toast('已同意，结算单回到待确认'); App.route();
+    });
+    if (q('#crNo')) q('#crNo').onclick = async () => {
+      const reason = await WL.ask('不同意修改', '说明（选填）', { confirmText: '不同意' });
+      if (reason === null) return;
+      await api('POST', `/api/settlements/${id}/change-request/reject`, { reason }); toast('已回复，结算单保持已确认'); App.route();
+    };
     if (q('#ok')) q('#ok').onclick = async () => { await api('POST', `/api/settlements/${id}/confirm`); toast('已确认'); App.route(); };
     if (q('#cancel')) q('#cancel').onclick = () => App.confirmDo('作废这张结算单？', '作废后其中的地磅单可以重新结算。', '作废', async () => {
       await api('POST', `/api/settlements/${id}/cancel`); toast('已作废'); App.route();
     });
-    main.querySelectorAll('[data-price]').forEach(b => b.onclick = () => App.modal('填写单价',
-      `<label><span>基准单价（元/吨）。有检测报告的按含水率自动扣减，未抽检的不扣</span><input type="number" step="0.01" min="0" name="basePrice" required></label>`,
+    main.querySelectorAll('[data-price]').forEach(b => b.onclick = () => App.modal(b.dataset.rule ? '改动按规则算出的单价' : '填写单价',
+      `<label><span>基准单价（元/吨）。有检测报告的按含水率自动扣减，未抽检的不扣</span><input type="number" step="0.01" min="0" name="basePrice" required></label>
+       <label><span>原因${b.dataset.rule ? ' *' : '（选填）'}</span><textarea name="reason" rows="2" maxlength="500" ${b.dataset.rule ? 'required' : ''}></textarea></label>
+       ${b.dataset.rule ? '<p class="hint">该单价是按合同规则算出的，改动须写明原因，会记入操作记录。</p>' : ''}`,
       async form => {
-        await api('PUT', `/api/settlements/${id}/items/${b.dataset.price}/price`, { basePrice: +form.basePrice.value });
+        await api('PUT', `/api/settlements/${id}/items/${b.dataset.price}/price`, { basePrice: +form.basePrice.value, reason: form.reason.value.trim() });
         toast('已更新，等待对方确认'); App.route();
       }));
   }

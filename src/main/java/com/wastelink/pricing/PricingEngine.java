@@ -54,6 +54,8 @@ public final class PricingEngine {
     /** 人工定价后的备注 */
     public static final String NOTE_NEGOTIATED = "议定价";
     public static final String NOTE_UNSAMPLED_MANUAL = "未抽检，人工定价";
+    /** 改动了按规则算出的单价（须写原因，原因记在结算单操作记录里） */
+    public static final String NOTE_OVERRIDDEN = "人工改价";
 
     /**
      * 未抽检车次（需求 6.5）：按合同的未抽检单价计价，不扣含水率；合同未约定未抽检单价则待人工定价。
@@ -81,7 +83,8 @@ public final class PricingEngine {
     /** 该计价结果是否来自人工定价（可再次修改） */
     public static boolean isManual(Quote q) {
         return q.result() == Quote.Result.PRICED
-                && (NOTE_NEGOTIATED.equals(q.note()) || NOTE_UNSAMPLED_MANUAL.equals(q.note()));
+                && (NOTE_NEGOTIATED.equals(q.note()) || NOTE_UNSAMPLED_MANUAL.equals(q.note())
+                || NOTE_OVERRIDDEN.equals(q.note()));
     }
 
     /**

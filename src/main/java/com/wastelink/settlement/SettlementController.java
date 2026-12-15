@@ -47,7 +47,7 @@ public class SettlementController {
     public ApiResponse<SettlementDtos.SettlementView> price(@PathVariable Long id, @PathVariable Long itemId,
                                                             @Valid @RequestBody SettlementDtos.PriceRequest req) {
         requireManager();
-        return ApiResponse.ok(service.setNegotiatedPrice(id, itemId, SecurityUtils.tenantId(), req));
+        return ApiResponse.ok(service.setPrice(id, itemId, SecurityUtils.tenantId(), req));
     }
 
     @PostMapping("/{id}/confirm")
@@ -62,7 +62,33 @@ public class SettlementController {
         return ApiResponse.ok(service.cancel(id, SecurityUtils.tenantId()));
     }
 
-    /** 生成、议价、确认、作废结算单限负责人和主管 */
+    @PostMapping("/{id}/change-request")
+    public ApiResponse<SettlementDtos.SettlementView> requestChange(
+            @PathVariable Long id, @Valid @RequestBody SettlementDtos.ChangeRequestBody req) {
+        requireManager();
+        return ApiResponse.ok(service.requestChange(id, SecurityUtils.tenantId(), req.reason()));
+    }
+
+    @PostMapping("/{id}/change-request/approve")
+    public ApiResponse<SettlementDtos.SettlementView> approveChange(@PathVariable Long id) {
+        requireManager();
+        return ApiResponse.ok(service.approveChange(id, SecurityUtils.tenantId()));
+    }
+
+    @PostMapping("/{id}/change-request/reject")
+    public ApiResponse<SettlementDtos.SettlementView> rejectChange(
+            @PathVariable Long id, @Valid @RequestBody(required = false) SettlementDtos.RejectChangeBody req) {
+        requireManager();
+        return ApiResponse.ok(service.rejectChange(id, SecurityUtils.tenantId(), req == null ? null : req.reason()));
+    }
+
+    /** 操作记录：合同双方都能看，只读 */
+    @GetMapping("/{id}/logs")
+    public ApiResponse<java.util.List<SettlementDtos.LogView>> logs(@PathVariable Long id) {
+        return ApiResponse.ok(service.logs(id, SecurityUtils.tenantId()));
+    }
+
+    /** 生成、定价、确认、作废、申请和处理修改限负责人和主管 */
     private static void requireManager() {
         SecurityUtils.requireRole(UserRole.OWNER, UserRole.SUPERVISOR);
     }

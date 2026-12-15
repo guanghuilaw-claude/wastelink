@@ -19,9 +19,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -42,6 +44,8 @@ class BusinessFlowIT {
     MockMvc mvc;
     @Autowired
     ObjectMapper om;
+    @Autowired
+    org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     String supplier, chain, plant, admin, operator;
     long supplierId, chainId, plantId;
@@ -542,6 +546,62 @@ class BusinessFlowIT {
         ok(post("/api/settlements/" + id + "/confirm"), chain, null);
         assertThat(ok(get("/api/settlements/" + id), plant, null).get("status").asText()).isEqualTo("CONFIRMED");
         assertThat(a).isPositive();
+    }
+
+    @Test
+    @Order(15)
+    void 已确认结算单_申请修改_对方同意后重新确认_全程留痕() throws Exception {
+        String base = "/api/settlements/" + supplySettlement;
+        call(post(base + "/change-request"), chain, Map.of("reason", " "), 400);
+        call(post(base + "/change-request"), operator, Map.of("reason", "x"), 403);
+
+        // 第一次申请：对方不同意，结算单保持已确认
+        JsonNode s = ok(post(base + "/change-request"), chain, Map.of("reason", "BD-001 热值复检结果有误"));
+        assertThat(s.at("/changeRequest/byMe").asBoolean()).isTrue();
+        call(post(base + "/change-request"), chain, Map.of("reason", "重复"), 409);
+        call(post(base + "/change-request/approve"), chain, null, 400);
+        s = ok(post(base + "/change-request/reject"), plant, Map.of("reason", "以原报告为准"));
+        assertThat(s.get("status").asText()).isEqualTo("CONFIRMED");
+        assertThat(s.get("changeRequest").isNull()).isTrue();
+
+        // 第二次申请：对方同意，回到待确认，双方确认清空；确认过的结算单仍不能作废
+        ok(post(base + "/change-request"), chain, Map.of("reason", "补充复检报告，BD-001 单价调整"));
+        s = ok(post(base + "/change-request/approve"), plant, null);
+        assertThat(s.get("status").asText()).isEqualTo("PENDING");
+        assertThat(s.get("sellerConfirmed").asBoolean()).isFalse();
+        assertThat(s.get("buyerConfirmed").asBoolean()).isFalse();
+        assertThat(s.get("confirmedOnce").asBoolean()).isTrue();
+        call(post(base + "/cancel"), plant, null, 400);
+
+        // 改动规则算出的单价须写原因
+        String item = base + "/items/" + find(s, "BD-001").get("id").asLong() + "/price";
+        call(put(item), plant, Map.of("basePrice", 70), 400);
+        s = ok(put(item), plant, Map.of("basePrice", 70, "reason", "按复检报告 3100 大卡，双方商定 70 元"));
+        assertThat(find(s, "BD-001").get("unitPrice").decimalValue()).isEqualByComparingTo("63.00");   // 70 × 90%
+        assertThat(find(s, "BD-001").get("note").asText()).isEqualTo("人工改价");
+        assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("4010.00");   // 3830 - 1080 + 63 × 20
+        assertThat(s.get("buyerConfirmed").asBoolean()).isTrue();
+        s = ok(post(base + "/confirm"), chain, null);
+        assertThat(s.get("status").asText()).isEqualTo("CONFIRMED");
+
+        // 操作记录：合同双方可看，按顺序完整记录；对方以外的企业看不到
+        JsonNode logs = ok(get(base + "/logs"), plant, null);
+        List<String> actions = new java.util.ArrayList<>();
+        logs.forEach(l -> actions.add(l.get("action").asText()));
+        assertThat(actions).containsSubsequence("GENERATED", "PRICED", "PRICED", "CONFIRMED", "CHANGE_REQUESTED",
+                "CHANGE_REJECTED", "CHANGE_REQUESTED", "CHANGE_APPROVED", "OVERRIDDEN", "CONFIRMED");
+        JsonNode override = logs.get(actions.lastIndexOf("OVERRIDDEN"));
+        assertThat(override.get("reason").asText()).contains("复检报告");
+        assertThat(override.get("detail").asText()).contains("54.00 → 63.00");
+        assertThat(override.get("detail").asText()).endsWith("本方视为已确认");
+        assertThat(override.get("operator").asText()).contains("plant1");
+        call(get(base + "/logs"), supplier, null, 404);
+
+        // 操作记录在数据库层也不能改、不能删
+        assertThatThrownBy(() -> jdbc.update("UPDATE settlement_log SET reason = 'x'"))
+                .hasMessageContaining("不能修改或删除");
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM settlement_log"))
+                .hasMessageContaining("不能修改或删除");
     }
 
     String bindTicketFor(String code) throws Exception {

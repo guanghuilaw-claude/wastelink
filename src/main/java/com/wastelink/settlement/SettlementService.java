@@ -11,7 +11,10 @@ import com.wastelink.pricing.Quote;
 import com.wastelink.quality.QualityReport;
 import com.wastelink.quality.QualityReportRepository;
 import com.wastelink.tenant.Tenant;
+import com.wastelink.security.CurrentUser;
+import com.wastelink.security.SecurityUtils;
 import com.wastelink.tenant.TenantRepository;
+import com.wastelink.user.AppUserRepository;
 import com.wastelink.weighbridge.TicketService;
 import com.wastelink.weighbridge.WeighbridgeTicket;
 import com.wastelink.weighbridge.WeighbridgeTicketRepository;
@@ -37,10 +40,15 @@ public class SettlementService {
     private final QualityReportRepository reports;
     private final TenantRepository tenants;
     private final JdbcTemplate jdbc;
+    private final SettlementLogRepository logs;
+    private final AppUserRepository users;
 
     public SettlementService(SettlementRepository settlements, ContractRepository contracts,
                              WeighbridgeTicketRepository tickets, QualityReportRepository reports,
-                             TenantRepository tenants, JdbcTemplate jdbc) {
+                             TenantRepository tenants, JdbcTemplate jdbc, SettlementLogRepository logs,
+                             AppUserRepository users) {
+        this.logs = logs;
+        this.users = users;
         this.settlements = settlements;
         this.contracts = contracts;
         this.tickets = tickets;
@@ -119,29 +127,57 @@ public class SettlementService {
         s.recalcTotals();
         s.markEditedBy(myTenantId);
         settlements.saveAndFlush(s);
+        log(s, myTenantId, SettlementLog.Action.GENERATED, "期间 " + s.getPeriodStart() + " 至 " + s.getPeriodEnd()
+                + "，" + s.getItems().size() + " 车，金额 " + s.getTotalAmount().toPlainString() + " 元"
+                + selfConfirmNote(s, myTenantId), req.remark());
         return view(s, myTenantId, skipped);
     }
 
-    /** 待定价明细（“双方议定”档、未约定单价的未抽检车次）填写单价；含水率扣减照常计算，未抽检不扣。 */
+    /**
+     * 人工填写或改动明细单价（需求 6.5、6.6）。
+     * 待定价明细（“双方议定”档、未约定单价的未抽检车次）直接填写；改动按规则算出的单价须写明原因。
+     * 含水率扣减照常计算，未抽检不扣。
+     */
     @Transactional
-    public SettlementDtos.SettlementView setNegotiatedPrice(Long id, Long itemId, Long myTenantId,
-                                                            SettlementDtos.PriceRequest req) {
+    public SettlementDtos.SettlementView setPrice(Long id, Long itemId, Long myTenantId,
+                                                 SettlementDtos.PriceRequest req) {
         Settlement s = loadPending(id, myTenantId);
         SettlementItem i = s.getItems().stream().filter(x -> x.getId().equals(itemId)).findFirst()
                 .orElseThrow(() -> BizException.notFound("结算明细"));
         if (i.getResult() == Quote.Result.REJECTED) {
             throw BizException.badRequest("拒收明细不能填写单价");
         }
-        if (i.getResult() == Quote.Result.PRICED && !PricingEngine.isManual(i.toQuote())) {
-            throw BizException.badRequest("该明细已按合同价格计价，不能改价");
+        Quote before = i.toQuote();
+        boolean override = before.result() == Quote.Result.PRICED && !PricingEngine.isManual(before);
+        String reason = req.reason() == null || req.reason().isBlank() ? null : req.reason().trim();
+        if (override && reason == null) {
+            throw BizException.badRequest("改动按规则算出的单价，须写明原因");
         }
         // 从原始报价（未议价）重新计算，避免重复扣减
         Quote base = new Quote(Quote.Result.NEGOTIATION, i.getTierLabel(), null, i.getDeductionRate(), null,
                 null, null);
         i.apply(PricingEngine.quoteNegotiated(base, req.basePrice(), i.getNetWeight()));
+        if (override) {
+            i.setNote(PricingEngine.NOTE_OVERRIDDEN);
+        }
         s.recalcTotals();
         s.markEditedBy(myTenantId);
+        String ticketNo = tickets.findById(i.getTicketId()).map(WeighbridgeTicket::getTicketNo).orElse("");
+        log(s, myTenantId, override ? SettlementLog.Action.OVERRIDDEN : SettlementLog.Action.PRICED,
+                ticketNo + " 单价 " + plain(before.unitPrice()) + " → " + plain(i.getUnitPrice()) + " 元/吨，金额 "
+                        + plain(before.amount()) + " → " + plain(i.getAmount()) + " 元" + selfConfirmNote(s, myTenantId),
+                reason);
         return view(s, myTenantId, List.of());
+    }
+
+    /** 生成或修改的一方视为已确认（无待定价明细时），记录里写明 */
+    private static String selfConfirmNote(Settlement s, Long me) {
+        boolean mine = me.equals(s.getSellerTenantId()) ? s.isSellerConfirmed() : s.isBuyerConfirmed();
+        return mine ? "；本方视为已确认" : "";
+    }
+
+    private static String plain(java.math.BigDecimal v) {
+        return v == null ? "未定" : v.toPlainString();
     }
 
     @Transactional
@@ -155,21 +191,105 @@ public class SettlementService {
         } else {
             s.setBuyerConfirmed(true);
         }
-        if (s.isSellerConfirmed() && s.isBuyerConfirmed()) {
+        boolean done = s.isSellerConfirmed() && s.isBuyerConfirmed();
+        if (done) {
             s.setStatus(Settlement.Status.CONFIRMED);
+            s.setConfirmedOnce(true);
         }
+        log(s, myTenantId, SettlementLog.Action.CONFIRMED, done ? "双方均已确认，结算单生效" : "等待对方确认", null);
         return view(s, myTenantId, List.of());
     }
 
-    /** 作废待确认的结算单，其中的地磅单可重新结算。已确认的结算单不能作废。 */
+    /** 作废从未确认过的结算单，其中的地磅单可重新结算。确认过的结算单不能作废（需求 6.6）。 */
     @Transactional
     public SettlementDtos.SettlementView cancel(Long id, Long myTenantId) {
         Settlement s = loadPending(id, myTenantId);
+        if (s.isConfirmedOnce()) {
+            throw BizException.badRequest("已确认过的结算单不能作废，请修改后由双方重新确认");
+        }
         s.setStatus(Settlement.Status.CANCELLED);
         s.setSellerConfirmed(false);
         s.setBuyerConfirmed(false);
         s.getItems().forEach(i -> i.setActive(false));
+        log(s, myTenantId, SettlementLog.Action.CANCELLED, "地磅单可重新结算", null);
         return view(s, myTenantId, List.of());
+    }
+
+    /** 已确认的结算单申请修改，须写明原因，由合同另一方同意（需求 6.6）。 */
+    @Transactional
+    public SettlementDtos.SettlementView requestChange(Long id, Long myTenantId, String reason) {
+        Settlement s = load(id, myTenantId);
+        if (s.getStatus() != Settlement.Status.CONFIRMED) {
+            throw BizException.badRequest("只有已确认的结算单需要申请修改；待确认的结算单可以直接修改");
+        }
+        if (s.hasOpenChangeRequest()) {
+            throw BizException.conflict("该结算单已有待处理的修改申请");
+        }
+        s.setChangeRequestedByTenantId(myTenantId);
+        s.setChangeReason(reason.trim());
+        s.setChangeRequestedAt(java.time.Instant.now());
+        log(s, myTenantId, SettlementLog.Action.CHANGE_REQUESTED, "等待对方同意", reason.trim());
+        return view(s, myTenantId, List.of());
+    }
+
+    /** 对方同意：结算单回到待确认，原有双方确认作废。 */
+    @Transactional
+    public SettlementDtos.SettlementView approveChange(Long id, Long myTenantId) {
+        Settlement s = loadChangeRequestForMe(id, myTenantId);
+        String reason = s.getChangeReason();
+        s.clearChangeRequest();
+        s.setStatus(Settlement.Status.PENDING);
+        s.setSellerConfirmed(false);
+        s.setBuyerConfirmed(false);
+        log(s, myTenantId, SettlementLog.Action.CHANGE_APPROVED, "结算单回到待确认，原有双方确认作废", reason);
+        return view(s, myTenantId, List.of());
+    }
+
+    /** 对方不同意：结算单保持已确认。 */
+    @Transactional
+    public SettlementDtos.SettlementView rejectChange(Long id, Long myTenantId, String reason) {
+        Settlement s = loadChangeRequestForMe(id, myTenantId);
+        s.clearChangeRequest();
+        log(s, myTenantId, SettlementLog.Action.CHANGE_REJECTED, "结算单保持已确认",
+                reason == null || reason.isBlank() ? null : reason.trim());
+        return view(s, myTenantId, List.of());
+    }
+
+    @Transactional(readOnly = true)
+    public List<SettlementDtos.LogView> logs(Long id, Long myTenantId) {
+        Settlement s = load(id, myTenantId);
+        Map<Long, String> names = tenants.findAllById(List.of(s.getSellerTenantId(), s.getBuyerTenantId())).stream()
+                .collect(Collectors.toMap(Tenant::getId, Tenant::getName));
+        return logs.findBySettlementIdOrderByIdAsc(id).stream()
+                .map(l -> new SettlementDtos.LogView(l.getId(), l.getAction(), l.getAction().label(),
+                        names.get(l.getTenantId()), l.getOperator(), l.getDetail(), l.getReason(), l.getCreatedAt()))
+                .toList();
+    }
+
+    private Settlement loadChangeRequestForMe(Long id, Long myTenantId) {
+        Settlement s = load(id, myTenantId);
+        if (!s.hasOpenChangeRequest()) {
+            throw BizException.badRequest("该结算单没有待处理的修改申请");
+        }
+        if (myTenantId.equals(s.getChangeRequestedByTenantId())) {
+            throw BizException.badRequest("修改申请须由合同另一方处理");
+        }
+        return s;
+    }
+
+    private void log(Settlement s, Long myTenantId, SettlementLog.Action action, String detail, String reason) {
+        CurrentUser u = SecurityUtils.current();
+        String name = users.findById(u.userId()).map(x -> x.getDisplayName() + "（" + x.getUsername() + "）")
+                .orElse(u.username());
+        SettlementLog l = new SettlementLog();
+        l.setSettlementId(s.getId());
+        l.setTenantId(myTenantId);
+        l.setUserId(u.userId());
+        l.setOperator(name.length() > 100 ? name.substring(0, 100) : name);
+        l.setAction(action);
+        l.setDetail(detail);
+        l.setReason(reason);
+        logs.save(l);
     }
 
     @Transactional(readOnly = true)
@@ -223,11 +343,14 @@ public class SettlementService {
         boolean awaiting = s.getStatus() == Settlement.Status.PENDING
                 && (me.equals(s.getSellerTenantId()) ? !s.isSellerConfirmed() : !s.isBuyerConfirmed());
         int negotiation = (int) s.getItems().stream().filter(i -> i.getResult() == Quote.Result.NEGOTIATION).count();
+        Long requester = s.getChangeRequestedByTenantId();
+        var change = requester == null ? null : new SettlementDtos.ChangeRequest(names.get(requester),
+                requester.equals(me), s.getChangeReason(), s.getChangeRequestedAt());
         return new SettlementDtos.SettlementView(s.getId(), s.getSettlementNo(), c.getId(), c.getContractNo(),
                 c.getName(), s.getSellerTenantId(), names.get(s.getSellerTenantId()), s.getBuyerTenantId(),
                 names.get(s.getBuyerTenantId()), s.getPeriodStart(), s.getPeriodEnd(), s.getTotalNetWeight(),
                 s.getSettledWeight(), s.getTotalAmount(), s.getStatus(), s.getStatus().label(),
-                s.isSellerConfirmed(), s.isBuyerConfirmed(), awaiting, negotiation, s.getRemark(), s.getCreatedAt(),
-                items, skipped);
+                s.isSellerConfirmed(), s.isBuyerConfirmed(), awaiting, negotiation, s.isConfirmedOnce(), change,
+                s.getRemark(), s.getCreatedAt(), items, skipped);
     }
 }

@@ -50,6 +50,11 @@ public class Settlement extends BaseEntity {
     private boolean sellerConfirmed;
     private boolean buyerConfirmed;
     private String remark;
+    /** 曾经双方确认过：之后只能走修改申请，不能作废 */
+    private boolean confirmedOnce;
+    private Long changeRequestedByTenantId;
+    private String changeReason;
+    private java.time.Instant changeRequestedAt;
 
     @OneToMany(mappedBy = "settlement", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("id")
@@ -57,6 +62,16 @@ public class Settlement extends BaseEntity {
 
     public boolean isParty(Long tenantId) {
         return tenantId != null && (tenantId.equals(sellerTenantId) || tenantId.equals(buyerTenantId));
+    }
+
+    public boolean hasOpenChangeRequest() {
+        return changeRequestedByTenantId != null;
+    }
+
+    public void clearChangeRequest() {
+        changeRequestedByTenantId = null;
+        changeReason = null;
+        changeRequestedAt = null;
     }
 
     public boolean hasNegotiation() {

@@ -1,5 +1,5 @@
 <template>
-  <view v-if="s" class="page" :class="{ 'has-bar': canConfirm }">
+  <view v-if="s" class="page" :class="{ 'has-bar': canConfirm || canAnswer }">
     <!-- 结算卡：整页唯一一处品牌色大面积使用 -->
     <view class="hero">
       <view class="hero-top">
@@ -14,6 +14,19 @@
         <view><view class="hero-fk">车次</view>{{ s.items.length }}</view>
       </view>
     </view>
+
+    <block v-if="s.changeRequest">
+      <view class="sect"><view class="sect-t">修改申请</view></view>
+      <view class="group">
+        <view class="cell">
+          <view class="cell-main">
+            <view class="cell-title">{{ s.changeRequest.byMe ? '已申请修改，等待对方同意' : s.changeRequest.requestedBy + ' 申请修改' }}</view>
+            <view class="cell-sub wrap">原因：{{ s.changeRequest.reason }}</view>
+          </view>
+        </view>
+      </view>
+      <view v-if="!s.changeRequest.byMe" class="footnote">同意后结算单回到待确认，原有的双方确认作废，改完后双方重新确认；不同意则保持已确认。</view>
+    </block>
 
     <view class="sect"><view class="sect-t">双方确认</view></view>
     <view class="group">
@@ -58,7 +71,24 @@
       <view class="cell"><text class="cell-label">期间</text><view class="cell-value num nowrap">{{ s.periodStart }} 至 {{ s.periodEnd }}</view></view>
     </view>
 
-    <view v-if="canConfirm" class="bar">
+    <view class="sect"><view class="sect-t">操作记录</view></view>
+    <view class="group">
+      <view v-for="l in logs" :key="l.id" class="cell">
+        <view class="cell-main">
+          <view class="row1"><text class="cell-title">{{ l.actionLabel }}</text><text class="cell-sub num">{{ shortDt(l.createdAt) }}</text></view>
+          <view class="cell-sub wrap">{{ l.tenantName }} · {{ l.operator }}</view>
+          <view v-if="l.detail" class="cell-sub wrap">{{ l.detail }}</view>
+          <view v-if="l.reason" class="cell-sub wrap">原因：{{ l.reason }}</view>
+        </view>
+      </view>
+    </view>
+    <view class="footnote">每一步操作都会记录，不能修改或删除。</view>
+
+    <view v-if="canAnswer" class="bar two">
+      <button class="btn secondary" hover-class="btn-hover" :disabled="busy" @tap="answer(false)">不同意</button>
+      <button class="btn" hover-class="btn-hover" :disabled="busy" @tap="answer(true)">同意修改</button>
+    </view>
+    <view v-else-if="canConfirm" class="bar">
       <button class="btn" hover-class="btn-hover" :disabled="busy" @tap="confirm">确认结算单</button>
     </view>
   </view>
@@ -75,23 +105,48 @@ const s = ref(null)
 const r = roles()
 const busy = ref(false)
 let id
+const logs = ref([])
 const canConfirm = computed(() => s.value && s.value.awaitingMyConfirmation && r.isManager && !s.value.negotiationCount)
+const canAnswer = computed(() => s.value && s.value.changeRequest && !s.value.changeRequest.byMe && r.isManager)
 
 onLoad(q => { id = q.id; load().catch(() => {}) })
-async function load() { s.value = await api('GET', '/api/settlements/' + id) }
+async function load() {
+  const [a, b] = await Promise.all([api('GET', '/api/settlements/' + id), api('GET', `/api/settlements/${id}/logs`)])
+  s.value = a
+  logs.value = b
+}
+
+function answer(yes) {
+  uni.showModal({
+    title: yes ? '同意修改？' : '不同意修改？',
+    content: yes ? '结算单回到待确认，原有的双方确认作废，改完后双方需重新确认。' : '结算单保持已确认。',
+    confirmText: yes ? '同意' : '不同意',
+    confirmColor: '#1a7f4b',
+    success: async res => {
+      if (!res.confirm) return
+      busy.value = true
+      try {
+        await api('POST', `/api/settlements/${id}/change-request/${yes ? 'approve' : 'reject'}`, {})
+        uni.showToast({ title: '已处理', icon: 'success' })
+        await load()
+      } catch (e) { /* 已提示 */ } finally { busy.value = false }
+    },
+  })
+}
 
 function confirm() {
   uni.showModal({
     title: '确认这张结算单？',
-    content: `金额 ${money(s.value.totalAmount)} 元。双方都确认后结算单生效，不能再修改。`,
+    content: `金额 ${money(s.value.totalAmount)} 元。双方都确认后结算单生效，之后如需修改须经双方同意。`,
     confirmText: '确认',
     confirmColor: '#1a7f4b',
     success: async res => {
       if (!res.confirm) return
       busy.value = true
       try {
-        s.value = await api('POST', `/api/settlements/${id}/confirm`)
+        await api('POST', `/api/settlements/${id}/confirm`)
         uni.showToast({ title: '已确认', icon: 'success' })
+        await load()
       } catch (e) { /* 已提示 */ } finally { busy.value = false }
     },
   })
@@ -111,4 +166,7 @@ function confirm() {
 .plate { font-size: 17px; font-weight: 600; letter-spacing: 0.5px; }
 .item .cell-sub { white-space: normal; }
 .cell-label { flex: none; }
+.wrap { white-space: normal; }
+.bar.two { display: flex; gap: 12px; }
+.bar.two .btn { flex: 1; }
 </style>
