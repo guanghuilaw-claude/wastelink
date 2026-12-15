@@ -153,6 +153,11 @@
         ${App.isCarrier && c.status !== 'TERMINATED' ? '<button class="btn sm ghost" id="fleet">设置本企业车辆司机</button>' : ''}</div>
         <p><span class="muted">车辆：</span>${c.vehicles.map(v => esc(v.label)).join('、') || '—'}</p>
         <p><span class="muted">司机：</span>${c.drivers.map(d => esc(d.label)).join('、') || '—'}</p>
+      </div>
+      <div class="card"><div class="row between"><h3>本企业经办人</h3>
+        ${App.isOwner ? '<button class="btn sm ghost" id="members">分配经办人</button>' : ''}</div>
+        <p>${c.assignees.map(esc).join('、') || '<span class="muted">未分配</span>'}</p>
+        <p class="muted small">负责人能看本企业全部合同；主管、操作员只能看到分配给自己的合同，以及合同下的磅单、检测报告和结算单。</p>
       </div>`;
     const editor = App.tierEditor(rules, editable);
     main.querySelector('#tiers').appendChild(editor.el);
@@ -172,6 +177,18 @@
       await api('POST', `/api/contracts/${id}/terminate`); toast('合同已终止'); App.route();
     });
     if (btn('#fleet')) btn('#fleet').onclick = () => fleetDialog(c);
+    if (btn('#members')) btn('#members').onclick = async () => {
+      const ms = await api('GET', `/api/contracts/${id}/members`);
+      App.modal('分配本企业经办人', ms.length
+        ? `<div class="check-list">${ms.map(m => `<label><input type="checkbox" name="u" value="${m.userId}" ${m.assigned ? 'checked' : ''}> ${esc(m.displayName)}（${esc(m.username)} · ${esc(m.roleLabel)}）</label>`).join('')}</div>
+           <p class="hint">勾选的主管、操作员可以看到并处理这份合同；取消勾选后立即看不到。</p>`
+        : '<p class="muted">本企业还没有主管或操作员账号，可以在“账号管理”里添加。</p>',
+        async form => {
+          const userIds = [...form.querySelectorAll('input[name=u]:checked')].map(i => +i.value);
+          await api('PUT', `/api/contracts/${id}/members`, { userIds });
+          toast('已保存'); App.route();
+        }, '保存');
+    };
   }
 
   async function fleetDialog(c) {

@@ -36,6 +36,12 @@
       </view>
     </block>
 
+    <view class="section-title">本企业经办人</view>
+    <view class="group">
+      <view class="cell"><view class="cell-main cell-title">{{ c.assignees.length ? c.assignees.join('、') : '未分配' }}</view></view>
+    </view>
+    <view class="footnote">主管、操作员只能看到分配给自己的合同。负责人可在网页端合同详情里分配经办人。</view>
+
     <block v-if="c.type === 'SUPPLY'">
       <view class="section-title">相关</view>
       <view class="group">

@@ -48,6 +48,14 @@ public final class ContractDtos {
     public record FleetRequest(@NotNull Set<Long> vehicleIds, @NotNull Set<Long> driverIds) {
     }
 
+    /** 负责人把合同分配给本企业的主管、操作员（需求 3.1） */
+    public record MembersRequest(@NotNull Set<Long> userIds) {
+    }
+
+    public record Member(Long userId, String displayName, String username, String role, String roleLabel,
+                         boolean assigned) {
+    }
+
     public record Party(Long tenantId, String name, TenantType type, String typeLabel, boolean confirmed) {
     }
 
@@ -61,7 +69,7 @@ public final class ContractDtos {
                                List<PriceTier> tiers, BigDecimal moistureThreshold,
                                BigDecimal moistureDeductionRate, BigDecimal moistureRejectThreshold,
                                BigDecimal unsampledPrice, List<FleetItem> vehicles, List<FleetItem> drivers,
-                               String remark, Instant createdAt, Instant updatedAt) {
+                               List<String> assignees, String remark, Instant createdAt, Instant updatedAt) {
     }
 
     public record ContractSummary(Long id, String contractNo, String name, Contract.Type type, String typeLabel,

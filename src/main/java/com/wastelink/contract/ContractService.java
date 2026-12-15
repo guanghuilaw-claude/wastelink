@@ -1,5 +1,10 @@
 package com.wastelink.contract;
 
+import com.wastelink.access.ContractAccess;
+import com.wastelink.common.UserRole;
+import com.wastelink.user.AppUser;
+import com.wastelink.user.AppUserRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
 import com.wastelink.common.BizException;
 import com.wastelink.common.NoGenerator;
 import com.wastelink.common.PageResult;
@@ -34,8 +39,17 @@ public class ContractService {
     private final VehicleRepository vehicles;
     private final DriverRepository drivers;
 
+    private final ContractAccess access;
+    private final AppUserRepository users;
+    private final JdbcTemplate jdbc;
+
     public ContractService(ContractRepository contracts, TenantRepository tenants, PriceTemplateRepository templates,
-                           VehicleRepository vehicles, DriverRepository drivers) {
+                           VehicleRepository vehicles, DriverRepository drivers,
+            ContractAccess access,
+            AppUserRepository users, JdbcTemplate jdbc) {
+        this.users = users;
+        this.jdbc = jdbc;
+        this.access = access;
         this.contracts = contracts;
         this.tenants = tenants;
         this.templates = templates;
@@ -46,7 +60,7 @@ public class ContractService {
     /** 读取当前企业可见的合同（本企业是合同一方），否则视为不存在。 */
     @Transactional(readOnly = true)
     public Contract loadVisible(Long id, Long tenantId) {
-        return contracts.findById(id).filter(c -> c.isParty(tenantId))
+        return contracts.findById(id).filter(c -> c.isParty(tenantId) && access.scope().allows(c.getId()))
                 .orElseThrow(() -> BizException.notFound("合同"));
     }
 
@@ -72,6 +86,11 @@ public class ContractService {
         c.setUnsampledPrice(scale2(req.unsampledPrice()));
         c.markEditedBy(myTenantId);
         contracts.save(c);
+        // 主管签的合同自动分配给自己，否则签完就看不到了
+        var me2 = com.wastelink.security.SecurityUtils.current();
+        if (me2.role() != com.wastelink.common.UserRole.OWNER) {
+            access.assign(c.getId(), me2.userId(), myTenantId);
+        }
         return view(c, myTenantId);
     }
 
@@ -149,7 +168,8 @@ public class ContractService {
     @Transactional(readOnly = true)
     public PageResult<ContractDtos.ContractSummary> search(Long myTenantId, Contract.Status status,
                                                            Contract.Type type, String kw, int page, int size) {
-        Page<Contract> p = contracts.searchVisible(myTenantId, status, type, kw,
+        var scope = access.scope();
+        Page<Contract> p = contracts.searchVisible(myTenantId, scope.all(), scope.idsForQuery(), status, type, kw,
                 PageRequest.of(page, Math.min(size, 100)));
         Set<Long> ids = p.stream().flatMap(c -> java.util.stream.Stream.of(c.getSellerTenantId(), c.getBuyerTenantId()))
                 .collect(Collectors.toSet());
@@ -226,6 +246,50 @@ public class ContractService {
         return me.equals(c.getSellerTenantId()) ? !c.isSellerConfirmed() : !c.isBuyerConfirmed();
     }
 
+    /** 本企业可分配的账号（主管、操作员）及是否已分配到该合同 */
+    @Transactional(readOnly = true)
+    public List<ContractDtos.Member> members(Long id, Long myTenantId) {
+        loadVisible(id, myTenantId);
+        Set<Long> assigned = new HashSet<>(assignedUserIds(id, myTenantId));
+        return users.findByTenantIdOrderById(myTenantId).stream()
+                .filter(u -> u.getRole() != UserRole.OWNER && u.isEnabled())
+                .map(u -> new ContractDtos.Member(u.getId(), u.getDisplayName(), u.getUsername(), u.getRole().name(),
+                        u.getRole().label(), assigned.contains(u.getId())))
+                .toList();
+    }
+
+    /** 设置本企业哪些主管、操作员负责这份合同；对方企业的分配不受影响 */
+    @Transactional
+    public List<ContractDtos.Member> setMembers(Long id, Long myTenantId, Set<Long> userIds) {
+        loadVisible(id, myTenantId);
+        Map<Long, AppUser> mine = users.findByTenantIdOrderById(myTenantId).stream()
+                .collect(Collectors.toMap(AppUser::getId, Function.identity()));
+        for (Long uid : userIds) {
+            AppUser u = mine.get(uid);
+            if (u == null) {
+                throw BizException.badRequest("只能分配本企业的账号");
+            }
+            if (u.getRole() == UserRole.OWNER) {
+                throw BizException.badRequest("负责人可以看到全部合同，无需分配");
+            }
+        }
+        jdbc.update("DELETE FROM contract_assignment WHERE contract_id = ? AND tenant_id = ?", id, myTenantId);
+        userIds.forEach(uid -> access.assign(id, uid, myTenantId));
+        return members(id, myTenantId);
+    }
+
+    private List<Long> assignedUserIds(Long contractId, Long myTenantId) {
+        return jdbc.queryForList("SELECT user_id FROM contract_assignment WHERE contract_id = ? AND tenant_id = ?",
+                Long.class, contractId, myTenantId);
+    }
+
+    private List<String> assigneeNames(Long contractId, Long myTenantId) {
+        return jdbc.queryForList("""
+                SELECT u.display_name FROM contract_assignment a JOIN app_user u ON u.id = a.user_id
+                WHERE a.contract_id = ? AND a.tenant_id = ? ORDER BY u.id
+                """, String.class, contractId, myTenantId);
+    }
+
     ContractDtos.ContractView view(Contract c, Long me) {
         Map<Long, Tenant> ts = tenants.findAllById(List.of(c.getSellerTenantId(), c.getBuyerTenantId())).stream()
                 .collect(Collectors.toMap(Tenant::getId, Function.identity()));
@@ -243,6 +307,6 @@ public class ContractService {
                 c.getType().label(), c.getWasteType(), c.getStartDate(), c.getEndDate(), c.getStatus(),
                 c.getStatus().label(), seller, buyer, me.equals(c.getSellerTenantId()) ? "SELLER" : "BUYER",
                 awaitingMe(c, me), r.tiers(), r.moistureThreshold(), r.moistureDeductionRate(),
-                r.moistureRejectThreshold(), c.getUnsampledPrice(), vs, ds, c.getRemark(), c.getCreatedAt(), c.getUpdatedAt());
+                r.moistureRejectThreshold(), c.getUnsampledPrice(), vs, ds, assigneeNames(c.getId(), me), c.getRemark(), c.getCreatedAt(), c.getUpdatedAt());
     }
 }

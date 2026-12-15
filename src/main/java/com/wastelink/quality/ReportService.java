@@ -1,5 +1,6 @@
 package com.wastelink.quality;
 
+import com.wastelink.access.ContractAccess;
 import com.wastelink.common.BizException;
 import com.wastelink.contract.Contract;
 import com.wastelink.contract.ContractRepository;
@@ -23,8 +24,12 @@ public class ReportService {
     private final ReportFileStorage storage;
     private final JdbcTemplate jdbc;
 
+    private final ContractAccess access;
+
     public ReportService(QualityReportRepository reports, ContractRepository contracts,
-                         WeighbridgeTicketRepository tickets, ReportFileStorage storage, JdbcTemplate jdbc) {
+                         WeighbridgeTicketRepository tickets, ReportFileStorage storage, JdbcTemplate jdbc,
+            ContractAccess access) {
+        this.access = access;
         this.reports = reports;
         this.contracts = contracts;
         this.tickets = tickets;
@@ -38,7 +43,7 @@ public class ReportService {
     @Transactional
     public ReportDtos.ReportView upload(Long myTenantId, ReportDtos.ReportRequest req, MultipartFile file) {
         Contract c = contracts.findById(req.contractId())
-                .filter(x -> x.getType() == Contract.Type.SUPPLY && x.isParty(myTenantId))
+                .filter(x -> x.getType() == Contract.Type.SUPPLY && access.canSee(x))
                 .orElseThrow(() -> BizException.notFound("供货合同"));
         String no = req.reportNo().trim();
         if (reports.existsByContractIdAndReportNo(c.getId(), no)) {
@@ -97,7 +102,7 @@ public class ReportService {
 
     @Transactional(readOnly = true)
     public List<ReportDtos.ReportView> listByContract(Long contractId, Long myTenantId) {
-        contracts.findById(contractId).filter(c -> c.isParty(myTenantId))
+        contracts.findById(contractId).filter(access::canSee)
                 .orElseThrow(() -> BizException.notFound("合同"));
         return reports.findByContractIdOrderByReportedOnDescIdDesc(contractId).stream().map(this::view).toList();
     }
@@ -145,14 +150,15 @@ public class ReportService {
     private QualityReport loadVisible(Long id, Long myTenantId) {
         QualityReport r = reports.findById(id).orElseThrow(() -> BizException.notFound("检测报告"));
         Contract c = contracts.findById(r.getContractId()).orElseThrow();
-        if (c.isParty(myTenantId)) {
+        var scope = access.scope();
+        if (c.isParty(myTenantId) && scope.allows(c.getId())) {
             return r;
         }
-        Integer n = jdbc.queryForObject("""
-                SELECT count(*) FROM weighbridge_ticket t JOIN contract sc ON sc.id = t.source_contract_id
+        List<Long> viaSource = jdbc.queryForList("""
+                SELECT sc.id FROM weighbridge_ticket t JOIN contract sc ON sc.id = t.source_contract_id
                 WHERE t.quality_report_id = ? AND (sc.seller_tenant_id = ? OR sc.buyer_tenant_id = ?)
-                """, Integer.class, id, myTenantId, myTenantId);
-        if (n == null || n == 0) {
+                """, Long.class, id, myTenantId, myTenantId);
+        if (viaSource.stream().noneMatch(scope::allows)) {
             throw BizException.notFound("检测报告");
         }
         return r;

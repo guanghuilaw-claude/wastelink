@@ -1,5 +1,6 @@
 package com.wastelink.settlement;
 
+import com.wastelink.access.ContractAccess;
 import com.wastelink.common.BizException;
 import com.wastelink.common.NoGenerator;
 import com.wastelink.common.PageResult;
@@ -43,10 +44,14 @@ public class SettlementService {
     private final SettlementLogRepository logs;
     private final AppUserRepository users;
 
+    private final ContractAccess access;
+
     public SettlementService(SettlementRepository settlements, ContractRepository contracts,
                              WeighbridgeTicketRepository tickets, QualityReportRepository reports,
                              TenantRepository tenants, JdbcTemplate jdbc, SettlementLogRepository logs,
-                             AppUserRepository users) {
+                             AppUserRepository users,
+            ContractAccess access) {
+        this.access = access;
         this.logs = logs;
         this.users = users;
         this.settlements = settlements;
@@ -63,7 +68,7 @@ public class SettlementService {
      */
     @Transactional
     public SettlementDtos.SettlementView generate(Long myTenantId, SettlementDtos.GenerateRequest req) {
-        Contract c = contracts.findById(req.contractId()).filter(x -> x.isParty(myTenantId))
+        Contract c = contracts.findById(req.contractId()).filter(access::canSee)
                 .orElseThrow(() -> BizException.notFound("合同"));
         if (c.getStatus() == Contract.Status.PENDING) {
             throw BizException.badRequest("合同尚未生效，不能结算");
@@ -300,12 +305,13 @@ public class SettlementService {
     @Transactional(readOnly = true)
     public PageResult<SettlementDtos.SettlementView> search(Long myTenantId, Long contractId, Settlement.Status status,
                                                             int page, int size) {
-        var p = settlements.searchVisible(myTenantId, contractId, status, PageRequest.of(page, Math.min(size, 100)));
+        var scope = access.scope();
+        var p = settlements.searchVisible(myTenantId, scope.all(), scope.idsForQuery(), contractId, status, PageRequest.of(page, Math.min(size, 100)));
         return PageResult.of(p, s -> summary(s, myTenantId));
     }
 
     private Settlement load(Long id, Long myTenantId) {
-        return settlements.findById(id).filter(s -> s.isParty(myTenantId))
+        return settlements.findById(id).filter(s -> s.isParty(myTenantId) && access.scope().allows(s.getContractId()))
                 .orElseThrow(() -> BizException.notFound("结算单"));
     }
 

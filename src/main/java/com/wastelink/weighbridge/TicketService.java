@@ -1,5 +1,6 @@
 package com.wastelink.weighbridge;
 
+import com.wastelink.access.ContractAccess;
 import com.wastelink.common.BizException;
 import com.wastelink.common.PageResult;
 import com.wastelink.contract.Contract;
@@ -39,8 +40,12 @@ public class TicketService {
     private final QualityReportRepository reports;
     private final JdbcTemplate jdbc;
 
+    private final ContractAccess access;
+
     public TicketService(WeighbridgeTicketRepository tickets, ContractRepository contracts, VehicleRepository vehicles,
-                         DriverRepository drivers, QualityReportRepository reports, JdbcTemplate jdbc) {
+                         DriverRepository drivers, QualityReportRepository reports, JdbcTemplate jdbc,
+            ContractAccess access) {
+        this.access = access;
         this.tickets = tickets;
         this.contracts = contracts;
         this.vehicles = vehicles;
@@ -94,6 +99,7 @@ public class TicketService {
     public TicketDtos.TicketView setSourceContract(Long id, Long myTenantId, Long sourceContractId) {
         WeighbridgeTicket t = tickets.findById(id).orElseThrow(() -> BizException.notFound("地磅单"));
         Contract supply = contracts.findById(t.getContractId()).orElseThrow();
+        access.require(supply, "地磅单");
         if (!myTenantId.equals(supply.getSellerTenantId())) {
             throw BizException.forbidden("只有供货方可以关联收购合同");
         }
@@ -102,7 +108,8 @@ public class TicketService {
         }
         if (sourceContractId != null) {
             Contract src = contracts.findById(sourceContractId)
-                    .filter(c -> c.getType() == Contract.Type.PURCHASE && myTenantId.equals(c.getBuyerTenantId()))
+                    .filter(c -> c.getType() == Contract.Type.PURCHASE && myTenantId.equals(c.getBuyerTenantId())
+                            && access.canSee(c))
                     .orElseThrow(() -> BizException.notFound("收购合同"));
             if (src.getStatus() != Contract.Status.ACTIVE) {
                 throw BizException.badRequest("收购合同未生效");
@@ -115,7 +122,8 @@ public class TicketService {
     @Transactional(readOnly = true)
     public PageResult<TicketDtos.TicketView> search(Long myTenantId, Long contractId, Instant from, Instant to,
                                                     String plate, Boolean hasReport, int page, int size) {
-        Page<WeighbridgeTicket> p = tickets.searchVisible(myTenantId, contractId, from, to, plate, hasReport,
+        var scope = access.scope();
+        Page<WeighbridgeTicket> p = tickets.searchVisible(myTenantId, scope.all(), scope.idsForQuery(), contractId, from, to, plate, hasReport,
                 PageRequest.of(page, Math.min(size, 200)));
         Set<Long> cids = p.stream().map(WeighbridgeTicket::getContractId).collect(Collectors.toSet());
         Map<Long, String> nos = contracts.findAllById(cids).stream()
@@ -129,7 +137,8 @@ public class TicketService {
 
     Contract loadSupplyContractAsBuyer(Long contractId, Long myTenantId) {
         Contract c = contracts.findById(contractId)
-                .filter(x -> x.getType() == Contract.Type.SUPPLY && myTenantId.equals(x.getBuyerTenantId()))
+                .filter(x -> x.getType() == Contract.Type.SUPPLY && myTenantId.equals(x.getBuyerTenantId())
+                        && access.canSee(x))
                 .orElseThrow(() -> BizException.notFound("供货合同"));
         if (c.getStatus() != Contract.Status.ACTIVE) {
             throw BizException.badRequest("合同 " + c.getContractNo() + " 未生效，不能录入地磅单");
@@ -169,7 +178,8 @@ public class TicketService {
     }
 
     private WeighbridgeTicket loadOwned(Long id, Long myTenantId) {
-        return tickets.findById(id).filter(t -> myTenantId.equals(t.getIncineratorTenantId()))
+        return tickets.findById(id).filter(t -> myTenantId.equals(t.getIncineratorTenantId())
+                        && access.scope().allows(t.getContractId()))
                 .orElseThrow(() -> BizException.notFound("地磅单"));
     }
 

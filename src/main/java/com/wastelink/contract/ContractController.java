@@ -72,6 +72,20 @@ public class ContractController {
     }
 
     /** 新建、修改、确认合同限负责人和主管 */
+    /** 本企业哪些主管、操作员负责这份合同（负责人操作） */
+    @GetMapping("/{id}/members")
+    public ApiResponse<java.util.List<ContractDtos.Member>> members(@PathVariable Long id) {
+        SecurityUtils.requireRole(UserRole.OWNER);
+        return ApiResponse.ok(service.members(id, SecurityUtils.tenantId()));
+    }
+
+    @PutMapping("/{id}/members")
+    public ApiResponse<java.util.List<ContractDtos.Member>> setMembers(@PathVariable Long id,
+                                                                     @Valid @RequestBody ContractDtos.MembersRequest req) {
+        SecurityUtils.requireRole(UserRole.OWNER);
+        return ApiResponse.ok(service.setMembers(id, SecurityUtils.tenantId(), req.userIds()));
+    }
+
     private static void requireManager() {
         SecurityUtils.requireRole(UserRole.OWNER, UserRole.SUPERVISOR);
     }

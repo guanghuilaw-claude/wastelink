@@ -16,13 +16,13 @@ public interface WeighbridgeTicketRepository extends JpaRepository<WeighbridgeTi
 
     List<WeighbridgeTicket> findByQualityReportId(Long reportId);
 
-    /** 当前企业可见：是供货合同或收购合同的一方。 */
+    /** 当前账号可见：本企业是供货合同或收购合同的一方，且该合同在账号的数据范围内。 */
     @Query(value = """
             SELECT t.* FROM weighbridge_ticket t
             JOIN contract c ON c.id = t.contract_id
             LEFT JOIN contract sc ON sc.id = t.source_contract_id
-            WHERE (c.seller_tenant_id = :tid OR c.buyer_tenant_id = :tid
-                   OR sc.seller_tenant_id = :tid OR sc.buyer_tenant_id = :tid)
+            WHERE (((c.seller_tenant_id = :tid OR c.buyer_tenant_id = :tid) AND (:all OR c.id IN (:ids)))
+                   OR ((sc.seller_tenant_id = :tid OR sc.buyer_tenant_id = :tid) AND (:all OR sc.id IN (:ids))))
               AND (CAST(:contractId AS BIGINT) IS NULL OR t.contract_id = :contractId OR t.source_contract_id = :contractId)
               AND (CAST(:fromTs AS TIMESTAMPTZ) IS NULL OR t.weighed_at >= :fromTs)
               AND (CAST(:toTs AS TIMESTAMPTZ) IS NULL OR t.weighed_at < :toTs)
@@ -33,15 +33,15 @@ public interface WeighbridgeTicketRepository extends JpaRepository<WeighbridgeTi
             SELECT count(*) FROM weighbridge_ticket t
             JOIN contract c ON c.id = t.contract_id
             LEFT JOIN contract sc ON sc.id = t.source_contract_id
-            WHERE (c.seller_tenant_id = :tid OR c.buyer_tenant_id = :tid
-                   OR sc.seller_tenant_id = :tid OR sc.buyer_tenant_id = :tid)
+            WHERE (((c.seller_tenant_id = :tid OR c.buyer_tenant_id = :tid) AND (:all OR c.id IN (:ids)))
+                   OR ((sc.seller_tenant_id = :tid OR sc.buyer_tenant_id = :tid) AND (:all OR sc.id IN (:ids))))
               AND (CAST(:contractId AS BIGINT) IS NULL OR t.contract_id = :contractId OR t.source_contract_id = :contractId)
               AND (CAST(:fromTs AS TIMESTAMPTZ) IS NULL OR t.weighed_at >= :fromTs)
               AND (CAST(:toTs AS TIMESTAMPTZ) IS NULL OR t.weighed_at < :toTs)
               AND (CAST(:plate AS VARCHAR) IS NULL OR t.plate_no LIKE '%' || CAST(:plate AS VARCHAR) || '%')
               AND (CAST(:hasReport AS BOOLEAN) IS NULL OR (t.quality_report_id IS NOT NULL) = :hasReport)
             """, nativeQuery = true)
-    Page<WeighbridgeTicket> searchVisible(Long tid, Long contractId, Instant fromTs, Instant toTs, String plate,
+    Page<WeighbridgeTicket> searchVisible(Long tid, boolean all, Collection<Long> ids, Long contractId, Instant fromTs, Instant toTs, String plate,
                                           Boolean hasReport, Pageable pageable);
 
     /** 某合同在结算期内的地磅单（供货合同按 contract_id，收购合同按 source_contract_id）。 */

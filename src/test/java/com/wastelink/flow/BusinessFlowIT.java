@@ -604,6 +604,65 @@ class BusinessFlowIT {
                 .hasMessageContaining("不能修改或删除");
     }
 
+    @Test
+    @Order(16)
+    void 企业内按分配看数据_负责人全看_主管操作员只看分配的合同() throws Exception {
+        // 操作员还没被分配任何合同：合同、磅单、结算、统计都看不到，单条访问按不存在处理
+        assertThat(ok(get("/api/contracts"), operator, null).get("total").asInt()).isZero();
+        call(get("/api/contracts/" + supplyContract), operator, null, 404);
+        assertThat(ok(get("/api/tickets"), operator, null).get("total").asInt()).isZero();
+        assertThat(ok(get("/api/settlements"), operator, null).get("total").asInt()).isZero();
+        call(get("/api/settlements/" + supplySettlement), operator, null, 404);
+        assertThat(ok(get("/api/stats/overview").param("from", "2026-12-01").param("to", "2026-12-31"), operator, null)
+                .get("ticketCount").asLong()).isZero();
+        // 负责人照常全看
+        assertThat(ok(get("/api/contracts"), chain, null).get("total").asInt()).isGreaterThanOrEqualTo(2);
+
+        // 只有负责人能分配；只能分配本企业的主管、操作员
+        call(get("/api/contracts/" + supplyContract + "/members"), operator, null, 403);
+        JsonNode members = ok(get("/api/contracts/" + supplyContract + "/members"), chain, null);
+        long opId = -1;
+        for (JsonNode m : members) {
+            if (m.get("username").asText().equals("chain_op")) {
+                opId = m.get("userId").asLong();
+                assertThat(m.get("assigned").asBoolean()).isFalse();
+            }
+        }
+        assertThat(opId).isPositive();
+        long plantOwner = ok(get("/api/auth/me"), plant, null).get("userId").asLong();
+        call(put("/api/contracts/" + supplyContract + "/members"), chain, Map.of("userIds", List.of(plantOwner)), 400);
+        ok(put("/api/contracts/" + supplyContract + "/members"), chain, Map.of("userIds", List.of(opId)));
+
+        // 分配后：只看到这份供货合同及其下数据，收购合同仍看不到
+        JsonNode cs = ok(get("/api/contracts"), operator, null);
+        assertThat(cs.get("total").asInt()).isEqualTo(1);
+        assertThat(cs.at("/items/0/id").asLong()).isEqualTo(supplyContract);
+        assertThat(ok(get("/api/contracts/" + supplyContract), operator, null).get("assignees").toString())
+                .contains("调度员");
+        call(get("/api/contracts/" + purchaseContract), operator, null, 404);
+        assertThat(ok(get("/api/tickets").param("contractId", "" + supplyContract), operator, null)
+                .get("total").asInt()).isPositive();
+        ok(get("/api/settlements/" + supplySettlement), operator, null);
+        assertThat(ok(get("/api/stats/overview").param("from", "2026-12-01").param("to", "2026-12-31"), operator, null)
+                .get("ticketCount").asLong()).isPositive();
+
+        // 主管签的合同自动分配给自己
+        ok(post("/api/users"), chain, Map.of("username", "chain_sup", "password", "password123",
+                "displayName", "业务主管", "role", "SUPERVISOR"));
+        String sup = ok(post("/api/auth/login"), null, Map.of("username", "chain_sup", "password", "password123"))
+                .get("token").asText();
+        assertThat(ok(get("/api/contracts"), sup, null).get("total").asInt()).isZero();
+        long mine = ok(post("/api/contracts"), sup, Map.of("counterpartyTenantId", supplierId, "name", "主管签的收购合同",
+                "wasteType", "造纸污泥", "startDate", "2026-12-01", "endDate", "2027-12-31")).get("id").asLong();
+        JsonNode supList = ok(get("/api/contracts"), sup, null);
+        assertThat(supList.get("total").asInt()).isEqualTo(1);
+        assertThat(supList.at("/items/0/id").asLong()).isEqualTo(mine);
+
+        // 取消分配后立即看不到
+        ok(put("/api/contracts/" + supplyContract + "/members"), chain, Map.of("userIds", List.of()));
+        call(get("/api/contracts/" + supplyContract), operator, null, 404);
+    }
+
     String bindTicketFor(String code) throws Exception {
         return ok(post("/api/auth/wx-login"), null, Map.of("code", code)).get("bindTicket").asText();
     }

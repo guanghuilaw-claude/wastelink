@@ -1,5 +1,6 @@
 package com.wastelink.report;
 
+import com.wastelink.access.ContractAccess;
 import com.wastelink.common.ApiResponse;
 import com.wastelink.common.BizException;
 import com.wastelink.security.SecurityUtils;
@@ -25,7 +26,11 @@ import java.util.List;
 public class StatsController {
     private final JdbcTemplate jdbc;
 
-    public StatsController(JdbcTemplate jdbc) {
+    private final ContractAccess access;
+
+    public StatsController(JdbcTemplate jdbc,
+            ContractAccess access) {
+        this.access = access;
         this.jdbc = jdbc;
     }
 
@@ -45,6 +50,7 @@ public class StatsController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         Long tid = SecurityUtils.tenantId();
+        String scope = scopeSql("c.id");
         Timestamp f = ts(from);
         Timestamp t = ts(to.plusDays(1));
         var tickets = jdbc.queryForMap("""
@@ -55,7 +61,7 @@ public class StatsController {
                 JOIN contract c ON c.id = t.contract_id OR c.id = t.source_contract_id
                 WHERE (c.seller_tenant_id = ? OR c.buyer_tenant_id = ?)
                   AND t.weighed_at >= ? AND t.weighed_at < ?
-                """, tid, tid, f, t);
+                """ + scope, tid, tid, f, t);
         var money = jdbc.queryForMap("""
                 SELECT coalesce(sum(total_amount) FILTER (WHERE seller_tenant_id = ?), 0) AS recv,
                        coalesce(sum(total_amount) FILTER (WHERE buyer_tenant_id = ?), 0) AS pay,
@@ -63,7 +69,7 @@ public class StatsController {
                 FROM settlement
                 WHERE (seller_tenant_id = ? OR buyer_tenant_id = ?) AND status <> 'CANCELLED'
                   AND period_start <= ? AND period_end >= ?
-                """, tid, tid, tid, tid, to, from);
+                """ + scopeSql("contract_id"), tid, tid, tid, tid, to, from);
         return ApiResponse.ok(new Overview(((Number) tickets.get("n")).longValue(), (BigDecimal) tickets.get("w"),
                 ((Number) tickets.get("u")).longValue(), (BigDecimal) money.get("recv"), (BigDecimal) money.get("pay"),
                 ((Number) money.get("pending")).longValue()));
@@ -97,13 +103,24 @@ public class StatsController {
                 WHERE si.active AND s.status <> 'CANCELLED'
                   AND (s.seller_tenant_id = ? OR s.buyer_tenant_id = ?)
                   AND t.weighed_at >= ? AND t.weighed_at < ?
+                  %s
                 GROUP BY 1, 2
                 ORDER BY 1, 2
-                """.formatted(key);
+                """.formatted(key, scopeSql("s.contract_id"));
         List<Row> rows = jdbc.query(sql, (rs, i) -> new Row(rs.getString("k"), rs.getString("dir"), rs.getLong("n"),
                         rs.getBigDecimal("w"), rs.getBigDecimal("sw"), rs.getBigDecimal("a")),
                 tid, tid, tid, tid, ts(from), ts(to.plusDays(1)));
         return ApiResponse.ok(rows);
+    }
+
+    /** 主管、操作员只统计分配给自己的合同（需求 3.1）。ID 来自数据库的 Long，直接拼接安全。 */
+    private String scopeSql(String column) {
+        var scope = access.scope();
+        if (scope.all()) {
+            return "";
+        }
+        return " AND " + column + " IN (" + scope.idsForQuery().stream().map(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(",")) + ")";
     }
 
     private static Timestamp ts(LocalDate d) {

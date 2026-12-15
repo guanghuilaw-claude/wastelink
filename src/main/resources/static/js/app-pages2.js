@@ -302,7 +302,7 @@
     const roles = [['OWNER', '负责人'], ['SUPERVISOR', '主管'], ['OPERATOR', '操作员']];
     main.innerHTML = `
       <div class="page-head"><h2>账号管理</h2>${App.isOwner ? '<button class="btn" id="add">新增账号</button>' : ''}</div>
-      <p class="hint">负责人：全部权限，管理账号、终止合同。主管：签合同、确认合同和结算单。操作员：日常录入和查询。</p>
+      <p class="hint">负责人：全部权限，管理账号、终止合同。主管：签合同、确认合同和结算单。操作员：日常录入和查询。主管和操作员只能看到分配给自己的合同，在合同详情页“分配经办人”。</p>
       <div class="table-wrap"><table><thead><tr><th>用户名</th><th>姓名</th><th>角色</th><th>手机</th><th>状态</th><th>最近登录</th><th></th></tr></thead><tbody>
       ${users.map(u => `<tr><td>${esc(u.username)}</td><td>${esc(u.displayName)}</td><td>${esc(u.roleLabel)}</td><td>${esc(u.phone)}</td>
         <td>${u.enabled ? '<span class="tag ok">启用</span>' : '<span class="tag">停用</span>'}</td><td>${dt(u.lastLoginAt)}</td>
