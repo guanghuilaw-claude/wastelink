@@ -165,7 +165,7 @@ public class ContractService {
     }
 
     /**
-     * 合同只在两种组合间签订：供应端 ↔ 供应链服务企业（收购），供应链服务企业 ↔ 垃圾焚烧厂（供货）。
+     * 合同组合：供应端 ↔ 供应链服务企业（收购）；供应链服务企业或供应端 ↔ 垃圾焚烧厂（供货）。
      */
     private static Contract.Type resolveParties(Contract c, Tenant me, Tenant other) {
         TenantType a = me.getType();
@@ -180,12 +180,13 @@ public class ContractService {
             c.setBuyerTenantId(me.getId());
             return Contract.Type.PURCHASE;
         }
-        if (a == TenantType.SUPPLY_CHAIN && b == TenantType.INCINERATOR) {
+        // 供货：供应链服务企业或供应端（直签，需求 19）→ 垃圾焚烧厂
+        if ((a == TenantType.SUPPLY_CHAIN || a == TenantType.SUPPLIER) && b == TenantType.INCINERATOR) {
             c.setSellerTenantId(me.getId());
             c.setBuyerTenantId(other.getId());
             return Contract.Type.SUPPLY;
         }
-        if (a == TenantType.INCINERATOR && b == TenantType.SUPPLY_CHAIN) {
+        if (a == TenantType.INCINERATOR && (b == TenantType.SUPPLY_CHAIN || b == TenantType.SUPPLIER)) {
             c.setSellerTenantId(other.getId());
             c.setBuyerTenantId(me.getId());
             return Contract.Type.SUPPLY;

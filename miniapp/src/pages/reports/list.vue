@@ -47,7 +47,7 @@ const contracts = ref([])
 const contractId = ref(null)
 const items = ref([])
 const loaded = ref(false)
-const canUpload = computed(() => !r.isSupplier)
+const canUpload = computed(() => contracts.value.length > 0)
 const contractNames = computed(() => contracts.value.map(c => c.name))
 const contractIndex = computed(() => contracts.value.findIndex(c => c.id === contractId.value))
 let wanted = null

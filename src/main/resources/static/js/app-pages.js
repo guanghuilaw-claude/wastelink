@@ -65,7 +65,7 @@
     bindRowLinks(main);
   };
 
-  const COUNTERPARTY_TYPES = { SUPPLIER: ['SUPPLY_CHAIN'], SUPPLY_CHAIN: ['SUPPLIER', 'INCINERATOR'], INCINERATOR: ['SUPPLY_CHAIN'] };
+  const COUNTERPARTY_TYPES = { SUPPLIER: ['SUPPLY_CHAIN', 'INCINERATOR'], SUPPLY_CHAIN: ['SUPPLIER', 'INCINERATOR'], INCINERATOR: ['SUPPLY_CHAIN', 'SUPPLIER'] };
 
   async function contractNew(main) {
     const types = COUNTERPARTY_TYPES[App.T];
@@ -95,7 +95,7 @@
     function loadTpl() {
       const opt = f.counterpartyTenantId.selectedOptions[0];
       const t = opt && opt.dataset.type;
-      const purchase = (App.T === 'SUPPLY_CHAIN' && t === 'SUPPLIER') || App.T === 'SUPPLIER';
+      const purchase = (App.T === 'SUPPLY_CHAIN' && t === 'SUPPLIER') || (App.T === 'SUPPLIER' && t === 'SUPPLY_CHAIN');
       main.querySelector('#tplHint').textContent = purchase
         ? '收购价暂不设平台默认值，请与对方商定后填写各档单价。'
         : '已带入平台默认供货价，可按双方约定修改。';

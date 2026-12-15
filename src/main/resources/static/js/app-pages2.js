@@ -10,7 +10,7 @@
     const cid = r.query.get('contractId') || (supply[0] && supply[0].id);
     if (!supply.length) {
       main.innerHTML = `<div class="page-head"><h2>检测报告</h2></div><div class="card empty">${App.T === 'SUPPLIER'
-        ? '供应端可在地磅单页面查看已关联到收购合同的检测结果' : '还没有供货合同'}</div>`;
+        ? '还没有与焚烧厂直签的供货合同；收购合同的检测结果可在地磅单页面查看' : '还没有供货合同'}</div>`;
       return;
     }
     const list = await api('GET', '/api/quality-reports?contractId=' + cid);

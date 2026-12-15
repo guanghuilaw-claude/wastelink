@@ -200,8 +200,8 @@ class BusinessFlowIT {
         assertThat(ok(post("/api/contracts/" + purchaseContract + "/confirm"), chain, null).get("status").asText())
                 .isEqualTo("ACTIVE");
 
-        // 焚烧厂与供应端不能直接签约
-        call(post("/api/contracts"), plant, Map.of("counterpartyTenantId", supplierId, "name", "x",
+        // 不允许的组合（如供应链公司对供应链公司）不能签约
+        call(post("/api/contracts"), chain, Map.of("counterpartyTenantId", chainId, "name", "x",
                 "wasteType", "x", "startDate", "2026-12-01", "endDate", "2027-12-31"), 400);
     }
 
@@ -455,6 +455,43 @@ class BusinessFlowIT {
         // 解除绑定
         ok(post("/api/auth/wx-unbind"), mpToken, null);
         assertThat(ok(get("/api/auth/me"), mpToken, null).get("wxBound").asBoolean()).isFalse();
+    }
+
+    @Test
+    @Order(13)
+    void 供应端直签焚烧厂_供货合同与结算() throws Exception {
+        JsonNode c = ok(post("/api/contracts"), supplier, Map.of("counterpartyTenantId", plantId,
+                "name", "造纸污泥直供合同", "wasteType", "造纸污泥",
+                "startDate", "2026-12-01", "endDate", "2027-12-31"));
+        long direct = c.get("id").asLong();
+        assertThat(c.get("type").asText()).isEqualTo("SUPPLY");
+        assertThat(c.at("/seller/tenantId").asLong()).isEqualTo(supplierId);
+        assertThat(c.at("/buyer/tenantId").asLong()).isEqualTo(plantId);
+        assertThat(c.at("/tiers/2/unitPrice").decimalValue()).isEqualByComparingTo("60");
+        // 供应链公司看不到别人的直签合同
+        call(get("/api/contracts/" + direct), chain, null, 404);
+        ok(post("/api/contracts/" + direct + "/confirm"), plant, null);
+
+        JsonNode t = ok(post("/api/tickets"), plant, Map.of("ticketNo", "ZQ-001", "contractId", direct,
+                "plateNo", "浙B66666", "driverName", "李师傅", "grossWeight", 30, "tareWeight", 10,
+                "weighedAt", "2026-12-14T08:00:00"));
+        ok(multipart("/api/quality-reports")
+                .file(reportData(Map.of("reportNo", "ZQ-JC-1", "contractId", direct, "labName", "某检测中心",
+                        "reportedOn", "2026-12-14", "calorificValue", 2800, "moisture", 40,
+                        "ticketIds", new long[]{t.get("id").asLong()}))), plant, null);
+        // 供应端作为卖方可以看到地磅单并生成结算
+        assertThat(ok(get("/api/tickets").param("contractId", "" + direct), supplier, null).get("total").asInt())
+                .isEqualTo(1);
+        JsonNode s = ok(post("/api/settlements"), supplier, Map.of("contractId", direct,
+                "periodStart", "2026-12-01", "periodEnd", "2026-12-31"));
+        assertThat(s.get("items")).hasSize(1);
+        assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("1200.00");   // 60 × 20 吨
+        ok(post("/api/settlements/" + s.get("id").asLong() + "/confirm"), plant, null);
+
+        // 焚烧厂不能和焚烧厂签
+        JsonNode other = registerApproved("plant2", "另一家焚烧厂", "INCINERATOR", "91330000000000009P");
+        call(post("/api/contracts"), other.get("token").asText(), Map.of("counterpartyTenantId", plantId,
+                "name", "x", "wasteType", "x", "startDate", "2026-12-01", "endDate", "2027-12-31"), 400);
     }
 
     String bindTicketFor(String code) throws Exception {

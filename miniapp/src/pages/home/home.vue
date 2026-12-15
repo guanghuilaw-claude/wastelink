@@ -63,7 +63,7 @@
         <view class="tile green"><image src="/static/glyph/truck.png" /></view>
         <view class="cell-main cell-title">录入磅单</view><view class="chevron" />
       </view>
-      <view v-if="!r.isSupplier" class="cell tap has-tile" @tap="go('/pages/reports/upload')">
+      <view class="cell tap has-tile" @tap="go('/pages/reports/upload')">
         <view class="tile blue"><image src="/static/glyph/camera.png" /></view>
         <view class="cell-main cell-title">拍照上传检测报告</view><view class="chevron" />
       </view>
