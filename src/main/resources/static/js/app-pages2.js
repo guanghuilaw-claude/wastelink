@@ -212,6 +212,100 @@
       }));
   }
 
+  // ================= 对账单 =================
+  P.statements = async (main, r) => {
+    if (r.id) return statementDetail(main, r.id);
+    const status = r.query.get('status') || '';
+    const page = await api('GET', '/api/statements?' + new URLSearchParams({ status, size: 100 }));
+    main.innerHTML = `
+      <div class="page-head"><h2>对账单</h2>${App.isManager ? '<button class="btn" id="gen">生成对账单</button>' : ''}</div>
+      <p class="hint">按合同和期间汇总过磅与结算结果，发给合同对方在线确认；对方确认后锁定，可导出 PDF。</p>
+      <div class="filters">${WL.segmented('st', [['', '全部'], ['PENDING', '待确认'], ['CONFIRMED', '已确认'], ['DISPUTED', '有异议'], ['CANCELLED', '已撤回']], status)}</div>
+      ${page.items.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>对账单号</th><th>合同</th><th>卖方 → 买方</th><th>对账期间</th><th class="num">车数</th><th class="num">净重（吨）</th><th class="num">已结算金额（元）</th><th>状态</th></tr></thead>
+        <tbody>${page.items.map(s => `<tr class="click" data-h="#/statements/${s.id}">
+          <td>${esc(s.statementNo)}</td><td class="wrap">${esc(s.contractName)}</td><td class="wrap">${esc(s.sellerName)} → ${esc(s.buyerName)}</td>
+          <td class="nowrap">${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${s.ticketCount}</td><td class="num">${ton(s.totalNetWeight)}</td><td class="num">${money(s.settledAmount)}</td>
+          <td>${App.statusTag(s.status, s.statusLabel)} ${s.awaitingMyConfirmation ? '<span class="tag warn">待我确认</span>' : ''} ${s.unsettledCount ? `<span class="tag">${s.unsettledCount} 车未结算</span>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>` : '<div class="card empty">还没有对账单</div>'}`;
+    WL.bindSegmented(main, 'st', v => App.go('#/statements?status=' + v));
+    bindRowLinks(main);
+    const gen = main.querySelector('#gen');
+    if (gen) gen.onclick = async () => {
+      const cs = (await App.contractOptions()).filter(c => c.status !== 'PENDING');
+      if (!cs.length) { toast('没有生效中的合同', true); return; }
+      App.modal('生成对账单', `
+        <label><span>合同 *</span><select name="contractId" required>${App.options(cs, 'id', c => c.contractNo + ' ' + c.name + '（' + c.sellerName + ' → ' + c.buyerName + '）')}</select></label>
+        <div class="grid"><label><span>开始日期 *</span><input type="date" name="periodStart" required value="${monthStart()}"></label>
+        <label><span>截止日期 *</span><input type="date" name="periodEnd" required value="${today()}"></label></div>
+        <label><span>备注</span><input name="remark" maxlength="500"></label>
+        <p class="hint">按过磅日期取期间内这份合同的全部地磅单：在已确认结算单里的按结算金额列出，其余列为未结算、不计金额。生成后本方视为已确认，发给对方确认。</p>`,
+        async form => {
+          const v = formData(form);
+          const s = await api('POST', '/api/statements', { ...v, contractId: +v.contractId });
+          toast('对账单已生成，等待对方确认'); App.go('#/statements/' + s.id);
+        }, '生成');
+    };
+  };
+
+  async function statementDetail(main, id) {
+    const [s, logs] = await Promise.all([api('GET', '/api/statements/' + id), api('GET', `/api/statements/${id}/logs`)]);
+    const pending = s.status === 'PENDING' && App.isManager;
+    const settled = s.lines.filter(l => l.settled);
+    const unsettled = s.lines.filter(l => !l.settled);
+    const confirmed = at => at ? `<span class="tag ok">已确认</span> <span class="muted small">${dt(at)}</span>` : '<span class="tag warn">未确认</span>';
+    main.innerHTML = `
+      <div class="page-head"><h2>对账单 ${esc(s.statementNo)}</h2><a href="#/statements">返回列表</a></div>
+      <div class="card">
+        <div class="row between"><div>${App.statusTag(s.status, s.statusLabel)} <span class="muted">${esc(s.contractNo)} ${esc(s.contractName)}</span></div>
+          <div>${pending && s.awaitingMyConfirmation ? '<button class="btn" id="ok">确认无误</button> <button class="btn ghost" id="dispute">有异议</button>' : ''}
+               ${pending && s.createdByMe ? '<button class="btn ghost" id="cancel">撤回</button>' : ''}
+               <button class="btn ghost" id="pdf">导出 PDF</button></div></div>
+        ${s.status === 'PENDING' && s.createdByMe ? '<div class="note" style="margin:16px 0 0">已发给对方，等待对方确认。</div>' : ''}
+        ${s.status === 'CONFIRMED' ? '<div class="note" style="margin:16px 0 0">双方已确认，对账单已锁定，不能修改。</div>' : ''}
+        ${s.disputeReason ? `<div class="note" style="margin:16px 0 0"><b>对方有异议：</b>${esc(s.disputeReason)}<div class="small">这张对账单不生效。改正后重新生成即可。</div></div>` : ''}
+        <div class="grid" style="margin-top:16px">
+          <div><span class="muted small">卖方</span><div>${esc(s.sellerName)}</div><div>${confirmed(s.sellerConfirmedAt)}</div></div>
+          <div><span class="muted small">买方</span><div>${esc(s.buyerName)}</div><div>${confirmed(s.buyerConfirmedAt)}</div></div>
+          <div><span class="muted small">对账期间</span><div>${s.periodStart} 至 ${s.periodEnd}</div></div>
+          <div><span class="muted small">过磅</span><div>${s.ticketCount} 车 / ${ton(s.totalNetWeight)} 吨</div></div>
+          <div><span class="muted small">已结算金额</span><div class="figure">${money(s.settledAmount)}<span class="muted small" style="font-weight:400"> 元</span></div>
+            <div class="muted small">${s.settledCount} 车 / ${ton(s.settledWeight)} 吨</div></div>
+          ${s.unsettledCount ? `<div><span class="muted small">未结算</span><div>${s.unsettledCount} 车 / ${ton(s.unsettledWeight)} 吨</div><div class="muted small">不计金额</div></div>` : ''}
+        </div>
+        ${s.remark ? `<p class="muted">备注：${esc(s.remark)}</p>` : ''}
+      </div>
+      ${settled.length ? `<h3 class="sec">已结算明细（${settled.length} 车）</h3><div class="table-wrap"><table>
+        <thead><tr><th>过磅时间</th><th>磅单号</th><th>车牌</th><th class="num">净重（吨）</th><th>结算单</th><th>档位</th><th class="num">单价</th><th class="num">金额（元）</th></tr></thead>
+        <tbody>${settled.map(l => `<tr><td class="nowrap">${dt(l.weighedAt)}</td><td>${esc(l.ticketNo)}</td><td>${esc(l.plateNo)}</td><td class="num">${ton(l.netWeight)}</td>
+          <td>${esc(l.settlementNo)}</td><td>${esc(l.tierLabel)}</td><td class="num">${money(l.unitPrice)}</td><td class="num"><b>${money(l.amount)}</b></td></tr>`).join('')}
+        </tbody></table></div>` : ''}
+      ${unsettled.length ? `<h3 class="sec">未结算明细（${unsettled.length} 车）</h3><p class="hint">还没有进入已确认的结算单，不计金额。</p><div class="table-wrap"><table>
+        <thead><tr><th>过磅时间</th><th>磅单号</th><th>车牌</th><th class="num">净重（吨）</th></tr></thead>
+        <tbody>${unsettled.map(l => `<tr><td class="nowrap">${dt(l.weighedAt)}</td><td>${esc(l.ticketNo)}</td><td>${esc(l.plateNo)}</td><td class="num">${ton(l.netWeight)}</td></tr>`).join('')}
+        </tbody></table></div>` : ''}
+      <div class="card"><h3>操作记录</h3>
+        <p class="muted small">每一步操作都会记录，不能修改或删除。</p>
+        <ol class="log">${logs.map(l => `<li><div class="row between"><b>${esc(l.actionLabel)}</b><span class="muted small">${dt(l.createdAt)}</span></div>
+          <div class="muted small">${esc(l.tenantName)} · ${esc(l.operator)}</div>
+          ${l.detail ? `<div>${esc(l.detail)}</div>` : ''}${l.reason ? `<div>${l.action === 'DISPUTED' ? '异议' : '说明'}：${esc(l.reason)}</div>` : ''}</li>`).join('')}</ol>
+      </div>`;
+    const q = sel => main.querySelector(sel);
+    q('#pdf').onclick = () => WL.download(`/api/statements/${id}/pdf`, `对账单-${s.statementNo}.pdf`);
+    if (q('#ok')) q('#ok').onclick = async () => {
+      if (!await WL.alert({ title: '确认对账单无误？', message: '确认后对账单锁定，双方都不能再修改。', confirmText: '确认无误' })) return;
+      await api('POST', `/api/statements/${id}/confirm`); toast('已确认，对账单已锁定'); App.route();
+    };
+    if (q('#dispute')) q('#dispute').onclick = async () => {
+      const reason = await WL.ask('对账单有异议', '请写明哪里不对，对方改正后会重新生成', { required: true, confirmText: '提交异议' });
+      if (!reason) return;
+      await api('POST', `/api/statements/${id}/dispute`, { reason }); toast('已提交异议'); App.route();
+    };
+    if (q('#cancel')) q('#cancel').onclick = () => App.confirmDo('撤回这张对账单？', '撤回后对方无法再确认，期间可以重新生成。', '撤回', async () => {
+      await api('POST', `/api/statements/${id}/cancel`); toast('已撤回'); App.route();
+    });
+  }
+
   // ================= 车辆司机 =================
   P.fleet = async main => {
     const [vs, ds] = await Promise.all([api('GET', '/api/fleet/vehicles'), api('GET', '/api/fleet/drivers')]);

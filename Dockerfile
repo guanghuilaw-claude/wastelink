@@ -9,6 +9,8 @@ RUN mvn -q -DskipTests package
 # 运行
 FROM eclipse-temurin:21-jre
 ENV LANG=C.UTF-8 TZ=Asia/Shanghai
+# PDF 导出用的中文字体
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-wqy-zenhei && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /src/target/wastelink.jar app.jar
 RUN useradd -r wastelink && mkdir -p /app/data && chown wastelink /app/data

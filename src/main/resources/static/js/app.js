@@ -19,6 +19,7 @@ const App = (() => {
       ['tickets', '地磅单'],
       ['reports', '检测报告'],
       ['settlements', '结算'],
+      ['statements', '对账单'],
     ]],
     ['管理', [
       ...(isCarrier ? [['fleet', '车辆司机']] : []),
@@ -76,7 +77,7 @@ const App = (() => {
   }
 
   function statusTag(status, label) {
-    const cls = { ACTIVE: 'ok', CONFIRMED: 'ok', PENDING: 'warn', TERMINATED: '', CANCELLED: '', REJECTED: 'bad' }[status] || '';
+    const cls = { ACTIVE: 'ok', CONFIRMED: 'ok', PENDING: 'warn', DISPUTED: 'bad', TERMINATED: '', CANCELLED: '', REJECTED: 'bad' }[status] || '';
     return `<span class="tag ${cls}">${WL.esc(label || status)}</span>`;
   }
 

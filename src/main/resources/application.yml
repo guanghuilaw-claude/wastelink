@@ -47,6 +47,13 @@ wastelink:
     password: ${ADMIN_PASSWORD:}
   storage:
     report-dir: ${REPORT_DIR:./data/reports}
+  pdf:
+    # PDF 导出用的中文字体（TTC 字体在路径后写 ,序号）。不设时依次尝试文泉驿正黑、Noto Sans CJK。
+    font: ${PDF_FONT:}
+  ai:
+    # 加密保存模型 API 密钥用的主密钥。生产环境务必通过环境变量 AI_KEY_SECRET 设置，设好后不要再改，
+    # 改了以前填的模型密钥就解不开，需要在平台管理里重新填写。
+    key-secret: ${AI_KEY_SECRET:${JWT_SECRET:dev-only-secret-change-me-0123456789abcdef}}
   wechat:
     # 微信小程序 AppID 和 AppSecret（小程序后台 → 开发管理 → 开发设置）
     appid: ${WX_APPID:}

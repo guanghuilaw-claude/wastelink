@@ -40,6 +40,25 @@ const WL = (() => {
     return json.data;
   }
 
+  /** 下载需要登录的文件（如 PDF）：带 token 取回后另存 */
+  async function download(url, filename) {
+    const res = await fetch(url, { headers: { Authorization: 'Bearer ' + token() } });
+    if (!res.ok) {
+      let msg = '下载失败（' + res.status + '）';
+      try { msg = (await res.json()).message || msg; } catch { /* 非 JSON */ }
+      toast(msg, true);
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+
   let toastTimer;
   function toast(msg, isErr) {
     let el = document.getElementById('toast');
@@ -71,5 +90,5 @@ const WL = (() => {
 
   function landingFor(acc) { return acc && acc.role === 'PLATFORM_ADMIN' ? '/admin.html' : '/app.html'; }
 
-  return { api, token, account, saveLogin, logout, toast, esc, money, ton, dt, formData, today, monthStart, landingFor };
+  return { api, download, token, account, saveLogin, logout, toast, esc, money, ton, dt, formData, today, monthStart, landingFor };
 })();

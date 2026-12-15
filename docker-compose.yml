@@ -30,6 +30,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       WX_APPID: ${WX_APPID:-}
       WX_SECRET: ${WX_SECRET:-}
+      AI_KEY_SECRET: ${AI_KEY_SECRET:-}
     ports:
       - "8080:8080"
     volumes:

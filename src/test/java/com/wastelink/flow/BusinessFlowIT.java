@@ -663,6 +663,99 @@ class BusinessFlowIT {
         call(get("/api/contracts/" + supplyContract), operator, null, 404);
     }
 
+    @Test
+    @Order(17)
+    void 对账单_生成后对方在线确认锁定_异议撤回_导出PDF() throws Exception {
+        Map<String, Object> req = Map.of("contractId", supplyContract, "periodStart", "2026-12-01",
+                "periodEnd", "2026-12-31", "remark", "12 月对账");
+        // 操作员不能生成；非合同方看不到合同
+        call(post("/api/statements"), operator, req, 403);
+        call(post("/api/statements"), supplier, req, 404);
+        call(post("/api/statements"), chain, Map.of("contractId", supplyContract, "periodStart", "2026-12-31",
+                "periodEnd", "2026-12-01"), 400);
+        call(post("/api/statements"), chain, Map.of("contractId", supplyContract, "periodStart", "2026-01-01",
+                "periodEnd", "2026-01-31"), 400);
+
+        // 第一次：供应链企业生成，焚烧厂提出异议
+        JsonNode st = ok(post("/api/statements"), chain, req);
+        long first = st.get("id").asLong();
+        assertThat(st.get("status").asText()).isEqualTo("PENDING");
+        assertThat(st.get("createdByMe").asBoolean()).isTrue();
+        assertThat(st.get("sellerConfirmedAt").isNull()).isFalse();
+        // 期间重叠的对账单不能再生成
+        call(post("/api/statements"), plant, req, 409);
+        call(post("/api/statements/" + first + "/confirm"), chain, null, 400);
+        call(post("/api/statements/" + first + "/dispute"), plant, Map.of("reason", " "), 400);
+        st = ok(post("/api/statements/" + first + "/dispute"), plant, Map.of("reason", "BD-103 报告未确认，下月再对"));
+        assertThat(st.get("status").asText()).isEqualTo("DISPUTED");
+        call(post("/api/statements/" + first + "/confirm"), plant, null, 400);
+
+        // 第二次：重新生成后生成方可撤回
+        long second = ok(post("/api/statements"), chain, req).get("id").asLong();
+        call(post("/api/statements/" + second + "/cancel"), plant, null, 400);
+        assertThat(ok(post("/api/statements/" + second + "/cancel"), chain, null).get("status").asText())
+                .isEqualTo("CANCELLED");
+
+        // 第三次：焚烧厂生成，供应链企业确认，锁定
+        st = ok(post("/api/statements"), plant, req);
+        long id = st.get("id").asLong();
+        assertThat(st.get("buyerConfirmedAt").isNull()).isFalse();
+        assertThat(st.get("sellerConfirmedAt").isNull()).isTrue();
+        assertThat(ok(get("/api/statements/" + id), chain, null).get("awaitingMyConfirmation").asBoolean()).isTrue();
+        // 金额与已确认结算单一致；报告待确认的 BD-103 列为未结算
+        java.math.BigDecimal expected = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(si.amount), 0) FROM settlement_item si JOIN settlement s ON s.id = si.settlement_id
+                WHERE si.contract_id = ? AND si.active AND s.status = 'CONFIRMED'""", java.math.BigDecimal.class,
+                supplyContract);
+        assertThat(st.get("settledAmount").decimalValue()).isEqualByComparingTo(expected);
+        assertThat(st.get("settledAmount").decimalValue()).isPositive();
+        assertThat(st.get("ticketCount").asInt()).isEqualTo(st.get("settledCount").asInt() + st.get("unsettledCount").asInt());
+        boolean bd103Unsettled = false;
+        for (JsonNode l : st.get("lines")) {
+            if (l.get("ticketNo").asText().equals("BD-103")) {
+                bd103Unsettled = !l.get("settled").asBoolean() && l.get("amount").isNull();
+            }
+        }
+        assertThat(bd103Unsettled).isTrue();
+
+        st = ok(post("/api/statements/" + id + "/confirm"), chain, null);
+        assertThat(st.get("status").asText()).isEqualTo("CONFIRMED");
+        assertThat(st.get("sellerConfirmedAt").isNull()).isFalse();
+        call(post("/api/statements/" + id + "/cancel"), plant, null, 400);
+        call(post("/api/statements/" + id + "/dispute"), chain, Map.of("reason", "x"), 400);
+
+        // 列表、操作记录；无关企业和未分配合同的操作员看不到
+        assertThat(ok(get("/api/statements").param("contractId", "" + supplyContract), plant, null)
+                .get("total").asInt()).isEqualTo(3);
+        call(get("/api/statements/" + id), supplier, null, 404);
+        call(get("/api/statements/" + id), operator, null, 404);
+        assertThat(ok(get("/api/statements"), operator, null).get("total").asInt()).isZero();
+        JsonNode logs = ok(get("/api/statements/" + id + "/logs"), chain, null);
+        assertThat(logs).hasSize(2);
+        assertThat(logs.at("/0/action").asText()).isEqualTo("GENERATED");
+        assertThat(logs.at("/1/action").asText()).isEqualTo("CONFIRMED");
+        assertThat(ok(get("/api/statements/" + first + "/logs"), chain, null).at("/1/reason").asText())
+                .contains("BD-103");
+
+        // 导出 PDF
+        var pdf = mvc.perform(get("/api/statements/" + id + "/pdf").header("Authorization", "Bearer " + plant))
+                .andReturn().getResponse();
+        assertThat(pdf.getStatus()).isEqualTo(200);
+        assertThat(pdf.getContentType()).startsWith("application/pdf");
+        assertThat(new String(pdf.getContentAsByteArray(), 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+        assertThat(pdf.getHeader("Content-Disposition")).contains("filename*=UTF-8''");
+        assertThat(mvc.perform(get("/api/statements/" + id + "/pdf").header("Authorization", "Bearer " + supplier))
+                .andReturn().getResponse().getStatus()).isEqualTo(404);
+
+        // 已确认的对账单和明细在数据库层也不能改、不能删
+        assertThatThrownBy(() -> jdbc.update("UPDATE statement SET remark = 'x' WHERE id = ?", id))
+                .hasMessageContaining("已锁定");
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM statement_line WHERE statement_id = ?", id))
+                .hasMessageContaining("不能修改或删除");
+        assertThatThrownBy(() -> jdbc.update("UPDATE statement_log SET reason = 'x'"))
+                .hasMessageContaining("不能修改或删除");
+    }
+
     String bindTicketFor(String code) throws Exception {
         return ok(post("/api/auth/wx-login"), null, Map.of("code", code)).get("bindTicket").asText();
     }

@@ -72,6 +72,8 @@ docker compose up -d --build
 | `SERVER_PORT` | 端口 | 8080 |
 | `WX_APPID` / `WX_SECRET` | 微信小程序 AppID、AppSecret（小程序后台 → 开发管理 → 开发设置） | 空（小程序不能用微信登录，只能账号密码登录） |
 | `WX_MOCK` | 只用于开发测试：不调微信接口 | `false` |
+| `AI_KEY_SECRET` | 加密保存 AI 模型 API 密钥的主密钥，**生产环境建议单独设置**，设好后不要再改（改了要在平台管理里重填模型密钥） | 同 `JWT_SECRET` |
+| `PDF_FONT` | 对账单 PDF 用的中文字体文件（TTC 在路径后写 `,序号`）。Docker 镜像已装文泉驿正黑，一般不用设 | 自动查找文泉驿正黑、Noto Sans CJK |
 
 ### 大客户私有部署
 

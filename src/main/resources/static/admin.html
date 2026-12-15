@@ -13,7 +13,7 @@
   <aside>
     <div class="brand"><span class="cn">伟链</span><span class="en">Waste<b>Link</b></span></div>
     <div class="who"><b>平台管理</b><span class="muted" id="who"></span></div>
-    <nav aria-label="主导航"><div class="nav-group">平台</div><a href="#review" data-k="review"><span>注册审核</span><span class="nav-badge" id="pending"></span></a><a href="#tenants" data-k="tenants"><span>企业管理</span></a><a href="#price" data-k="price"><span>默认价格模板</span></a></nav>
+    <nav aria-label="主导航"><div class="nav-group">平台</div><a href="#review" data-k="review"><span>注册审核</span><span class="nav-badge" id="pending"></span></a><a href="#tenants" data-k="tenants"><span>企业管理</span></a><a href="#price" data-k="price"><span>默认价格模板</span></a><div class="nav-group">AI</div><a href="#ai" data-k="ai"><span>AI 模型</span></a></nav>
     <a href="#" id="logout" class="logout">退出登录</a>
   </aside>
   <main id="main"></main>
@@ -120,11 +120,96 @@
     main.querySelector('#f').onsubmit = async e => { e.preventDefault(); await api('PUT', '/api/admin/price-template', ed.read()); toast('模板已保存'); };
   }
 
+  // ---------- AI 模型（需求第 10 节：平台统一选模型，可接入多家） ----------
+  // 常见国内模型的预设，只用于填表，名字和地址都可以改
+  const PRESETS = [
+    ['DeepSeek', 'https://api.deepseek.com/v1', 'deepseek-chat', false],
+    ['通义千问', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus', false],
+    ['通义千问 VL（看图）', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-vl-max', true],
+    ['Kimi', 'https://api.moonshot.cn/v1', 'moonshot-v1-32k', false],
+    ['智谱 GLM', 'https://open.bigmodel.cn/api/paas/v4', 'glm-4-plus', false],
+    ['智谱 GLM-4V（看图）', 'https://open.bigmodel.cn/api/paas/v4', 'glm-4v-plus', true],
+    ['豆包', 'https://ark.cn-beijing.volces.com/api/v3', '', false],
+  ];
+
+  async function ai() {
+    const [features, models] = await Promise.all([api('GET', '/api/admin/ai/features'), api('GET', '/api/admin/ai/models')]);
+    const usable = models.filter(m => m.enabled);
+    main.innerHTML = `
+      <div class="page-head"><h2>AI 模型</h2><button class="btn" id="add">接入模型</button></div>
+      <p class="hint">全平台统一使用这里配置的模型，企业不能自己选。可以接入多家，按用途分别选用。优先用国内模型，数据不出境。</p>
+      <div class="card"><h3>用途</h3>
+        <table><thead><tr><th>用途</th><th>说明</th><th style="width:260px">使用的模型</th></tr></thead>
+        <tbody>${features.map(f => {
+          const opts = usable.filter(m => !f.needsVision || m.vision);
+          return `<tr><td class="nowrap"><b>${esc(f.label)}</b></td><td class="wrap muted">${esc(f.description)}</td>
+            <td><select data-f="${f.feature}" aria-label="${esc(f.label)}使用的模型"><option value="">不使用</option>
+              ${opts.map(m => `<option value="${m.id}" ${m.id === f.modelId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
+              ${f.needsVision && !opts.length ? '<div class="small muted">还没有能看图片的模型</div>' : ''}</td></tr>`;
+        }).join('')}</tbody></table></div>
+      <div class="card"><h3>已接入的模型</h3>
+        ${models.length ? `<div class="table-wrap"><table>
+          <thead><tr><th>名称</th><th>接口地址</th><th>模型名</th><th>API 密钥</th><th>能看图片</th><th>状态</th><th>用于</th><th></th></tr></thead>
+          <tbody>${models.map(m => `<tr><td><b>${esc(m.name)}</b>${m.remark ? `<div class="small muted">${esc(m.remark)}</div>` : ''}</td>
+            <td class="wrap small">${esc(m.baseUrl)}</td><td>${esc(m.modelName)}</td>
+            <td>${m.hasKey ? esc(m.keyHint) : '<span class="tag warn">未填写</span>'}</td><td>${m.vision ? '能' : '—'}</td>
+            <td>${m.enabled ? '<span class="tag ok">启用</span>' : '<span class="tag">停用</span>'}</td><td class="wrap">${esc(m.usedFor || '—')}</td>
+            <td class="nowrap"><button class="btn sm ghost" data-t="${m.id}">测试</button>
+              <button class="btn sm ghost" data-e="${m.id}">修改</button>
+              <button class="btn sm danger" data-d="${m.id}" data-name="${esc(m.name)}">删除</button></td></tr>`).join('')}
+          </tbody></table></div>`
+        : '<div class="empty"><b>还没有接入模型</b><br>点“接入模型”，填写模型服务商给的接口地址、模型名和 API 密钥</div>'}</div>`;
+    const byId = Object.fromEntries(models.map(m => [m.id, m]));
+    main.querySelector('#add').onclick = () => modelDialog();
+    main.querySelectorAll('[data-e]').forEach(b => b.onclick = () => modelDialog(byId[b.dataset.e]));
+    main.querySelectorAll('[data-f]').forEach(s => s.onchange = async () => {
+      try { await api('PUT', '/api/admin/ai/features/' + s.dataset.f, { modelId: s.value ? +s.value : null }); toast('已保存'); }
+      finally { route(); }
+    });
+    main.querySelectorAll('[data-t]').forEach(b => b.onclick = async () => {
+      b.disabled = true; b.textContent = '测试中…';
+      try {
+        const r = await api('POST', `/api/admin/ai/models/${b.dataset.t}/test`);
+        await WL.alert({ title: '连接成功', message: `模型回复：“${r.reply}”，用时 ${(r.millis / 1000).toFixed(1)} 秒。`, cancelText: '关闭', confirmText: '好' });
+      } finally { b.disabled = false; b.textContent = '测试'; }
+    });
+    main.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => {
+      if (!await WL.alert({ title: `删除“${b.dataset.name}”？`, message: '删除后它的接口地址和密钥都会清除，不能恢复。', confirmText: '删除', destructive: true })) return;
+      await api('DELETE', '/api/admin/ai/models/' + b.dataset.d); toast('已删除'); route();
+    });
+  }
+
+  function modelDialog(m) {
+    const box = WL.sheet(m ? '修改模型' : '接入模型', `
+      ${m ? '' : `<label><span>常用模型（选一个自动填入，可再修改）</span><select name="preset"><option value="">自己填写</option>
+        ${PRESETS.map((p, i) => `<option value="${i}">${esc(p[0])}</option>`).join('')}</select></label>`}
+      <label><span>名称 *</span><input name="name" required maxlength="100" value="${esc(m ? m.name : '')}"></label>
+      <label><span>接口地址 *（兼容 OpenAI 对话接口，填到 /v1 这一级）</span><input name="baseUrl" required maxlength="300" placeholder="https://api.deepseek.com/v1" value="${esc(m ? m.baseUrl : '')}"></label>
+      <label><span>模型名 *（调用时传的 model，豆包填推理接入点 ID）</span><input name="modelName" required maxlength="100" value="${esc(m ? m.modelName : '')}"></label>
+      <label><span>API 密钥${m && m.hasKey ? `（已填写 ${esc(m.keyHint)}，留空表示不修改）` : ''}</span><input name="apiKey" type="password" autocomplete="new-password" maxlength="300"></label>
+      <label class="row" style="gap:8px"><input type="checkbox" name="vision" ${m && m.vision ? 'checked' : ''}> 能看图片（用于检测报告识别）</label>
+      <label class="row" style="gap:8px"><input type="checkbox" name="enabled" ${!m || m.enabled ? 'checked' : ''}> 启用</label>
+      <label><span>备注</span><input name="remark" maxlength="300" value="${esc(m ? m.remark : '')}"></label>
+      <p class="hint">密钥加密保存，保存后页面上只显示末 4 位。保存后可以点“测试”确认能连通。</p>`,
+      async form => {
+        const body = { name: form.name.value.trim(), baseUrl: form.baseUrl.value.trim(), modelName: form.modelName.value.trim(),
+          apiKey: form.apiKey.value.trim(), vision: form.vision.checked, enabled: form.enabled.checked, remark: form.remark.value.trim() };
+        await api(m ? 'PUT' : 'POST', '/api/admin/ai/models' + (m ? '/' + m.id : ''), body);
+        toast('已保存'); route();
+      });
+    if (box.preset) box.preset.onchange = () => {
+      const p = PRESETS[box.preset.value];
+      if (!p) return;
+      box.name.value = p[0]; box.baseUrl.value = p[1]; box.modelName.value = p[2]; box.vision.checked = p[3];
+      (p[2] ? box.apiKey : box.modelName).focus();
+    };
+  }
+
   async function route() {
     const k = (location.hash.replace('#', '').split('?')[0]) || 'review';
     document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.k === k));
     main.innerHTML = '<div class="empty">加载中…</div>';
-    await (k === 'price' ? price() : k === 'review' ? review() : tenants());
+    await (k === 'price' ? price() : k === 'review' ? review() : k === 'ai' ? ai() : tenants());
     badge().catch(() => {});
   }
   window.addEventListener('hashchange', route);
