@@ -2,6 +2,7 @@ package com.wastelink.settlement;
 
 import com.wastelink.pricing.Quote;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -20,7 +21,8 @@ public final class SettlementDtos {
     }
 
     /** reason：改动按规则算出的单价时必填 */
-    public record PriceRequest(@NotNull @DecimalMin(value = "0") BigDecimal basePrice,
+    public record PriceRequest(@NotNull @DecimalMin(value = "0")
+                               @Digits(integer = 8, fraction = 2, message = "基准单价最多8位整数、2位小数") BigDecimal basePrice,
                                @Size(max = 500) String reason) {
     }
 

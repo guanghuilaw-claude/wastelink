@@ -1,11 +1,18 @@
 package com.wastelink.settlement;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
+import org.springframework.data.jpa.repository.Lock;
+import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 public interface SettlementRepository extends JpaRepository<Settlement, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from Settlement s where s.id = :id")
+    Optional<Settlement> findForUpdate(Long id);
+
     @Query("""
             SELECT s FROM Settlement s
             WHERE (s.sellerTenantId = :tid OR s.buyerTenantId = :tid)

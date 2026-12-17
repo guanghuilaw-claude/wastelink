@@ -44,6 +44,11 @@ public class PdfFonts {
         if (configured != null && !configured.isBlank()) {
             tries.add(configured.trim());
         }
+        String windows = System.getenv("WINDIR");
+        if (windows != null && !windows.isBlank()) {
+            tries.add(new File(windows, "Fonts/simsun.ttc").getPath() + ",0");
+            tries.add(new File(windows, "Fonts/msyh.ttc").getPath() + ",0");
+        }
         tries.addAll(FALLBACKS);
         for (String f : tries) {
             String path = f.contains(",") ? f.substring(0, f.lastIndexOf(',')) : f;

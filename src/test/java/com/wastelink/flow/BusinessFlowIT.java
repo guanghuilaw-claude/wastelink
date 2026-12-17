@@ -356,7 +356,20 @@ class BusinessFlowIT {
         assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("3830.00");
         assertThat(s.get("totalNetWeight").decimalValue()).isEqualByComparingTo("47.500");
         assertThat(s.get("sellerConfirmed").asBoolean()).isTrue();
-        s = ok(post("/api/settlements/" + supplySettlement + "/confirm"), plant, null);
+        // 两个请求同时确认同一张单，后到者必须看到已生效的状态。
+        String url = "/api/settlements/" + supplySettlement;
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Integer> confirm = () -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return mvc.perform(post(url + "/confirm").header("Authorization", "Bearer " + plant))
+                        .andReturn().getResponse().getStatus();
+            };
+            var first = pool.submit(confirm);
+            var second = pool.submit(confirm);
+            assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(200, 400);
+        }
+        s = ok(get(url), plant, null);
         assertThat(s.get("status").asText()).isEqualTo("CONFIRMED");
         call(post("/api/settlements/" + supplySettlement + "/cancel"), plant, null, 400);
     }
@@ -603,6 +616,11 @@ class BusinessFlowIT {
         assertThat(find(s, "BD-001").get("note").asText()).isEqualTo("人工改价");
         assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("4010.00");   // 3830 - 1080 + 63 × 20
         assertThat(s.get("buyerConfirmed").asBoolean()).isTrue();
+        call(put(item), plant, Map.of("basePrice", 70.005, "reason", "精度超限"), 400);
+        call(put(item), plant, Map.of("basePrice", 71), 400);
+        call(put(item), plant, Map.of("basePrice", 71, "reason", "  "), 400);
+        assertThat(find(ok(get(base), plant, null), "BD-001").get("basePrice").decimalValue())
+                .isEqualByComparingTo("70.00");
         s = ok(post(base + "/confirm"), chain, null);
         assertThat(s.get("status").asText()).isEqualTo("CONFIRMED");
 

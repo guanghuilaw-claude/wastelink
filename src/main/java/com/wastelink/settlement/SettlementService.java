@@ -153,7 +153,8 @@ public class SettlementService {
             throw BizException.badRequest("拒收明细不能填写单价");
         }
         Quote before = i.toQuote();
-        boolean override = before.result() == Quote.Result.PRICED && !PricingEngine.isManual(before);
+        boolean override = before.result() == Quote.Result.PRICED && (!PricingEngine.isManual(before)
+                || PricingEngine.NOTE_OVERRIDDEN.equals(before.note()));
         String reason = req.reason() == null || req.reason().isBlank() ? null : req.reason().trim();
         if (override && reason == null) {
             throw BizException.badRequest("改动按规则算出的单价，须写明原因");
@@ -223,7 +224,7 @@ public class SettlementService {
     /** 已确认的结算单申请修改，须写明原因，由合同另一方同意（需求 6.6）。 */
     @Transactional
     public SettlementDtos.SettlementView requestChange(Long id, Long myTenantId, String reason) {
-        Settlement s = load(id, myTenantId);
+        Settlement s = loadForUpdate(id, myTenantId);
         if (s.getStatus() != Settlement.Status.CONFIRMED) {
             throw BizException.badRequest("只有已确认的结算单需要申请修改；待确认的结算单可以直接修改");
         }
@@ -272,7 +273,7 @@ public class SettlementService {
     }
 
     private Settlement loadChangeRequestForMe(Long id, Long myTenantId) {
-        Settlement s = load(id, myTenantId);
+        Settlement s = loadForUpdate(id, myTenantId);
         if (!s.hasOpenChangeRequest()) {
             throw BizException.badRequest("该结算单没有待处理的修改申请");
         }
@@ -311,12 +312,21 @@ public class SettlementService {
     }
 
     private Settlement load(Long id, Long myTenantId) {
-        return settlements.findById(id).filter(s -> s.isParty(myTenantId) && access.scope().allows(s.getContractId()))
+        return accessible(settlements.findById(id), myTenantId);
+    }
+
+    // 先锁定结算单，再读取状态和明细，避免并发确认、改价、作废相互覆盖。
+    private Settlement loadForUpdate(Long id, Long myTenantId) {
+        return accessible(settlements.findForUpdate(id), myTenantId);
+    }
+
+    private Settlement accessible(java.util.Optional<Settlement> result, Long myTenantId) {
+        return result.filter(s -> s.isParty(myTenantId) && access.scope().allows(s.getContractId()))
                 .orElseThrow(() -> BizException.notFound("结算单"));
     }
 
     private Settlement loadPending(Long id, Long myTenantId) {
-        Settlement s = load(id, myTenantId);
+        Settlement s = loadForUpdate(id, myTenantId);
         if (s.getStatus() != Settlement.Status.PENDING) {
             throw BizException.badRequest("结算单当前状态为“" + s.getStatus().label() + "”，不能操作");
         }
