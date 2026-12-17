@@ -106,3 +106,44 @@ main { padding: 32px 32px 48px; min-width: 0; max-width: 1360px; }
 }
 h3.sec { margin: 28px 0 12px; }
 h3.sec + .hint { margin-top: -6px; }
+
+/* 列表、详情和表单 */
+.page-head { align-items:center; min-height:40px; margin-bottom:18px }
+.page-head h2 { display:flex; align-items:center; gap:11px; min-width:0 }
+.page-head h2::before { content:""; width:5px; height:22px; flex:none; border-radius:6px; background:var(--accent) }
+.page-head a:not(.btn) { color:var(--accent-text) }
+.filters:not(:has(> .segmented:only-child)) {
+  padding:14px; background:var(--surface); border-radius:var(--r-card); box-shadow:var(--shadow-card); gap:10px;
+}
+.filters > :is(input,select) { min-width:0; max-width:100%; flex:1 1 144px }
+.segmented { max-width:100%; overflow:auto; padding:4px; background:var(--fill); flex-wrap:wrap }
+.segmented button { white-space:nowrap; min-height:32px; color:var(--label-2) }
+.segmented button[aria-pressed=true] { color:var(--accent-text); box-shadow:0 1px 4px #153e3414 }
+.card:has(table),.modal:has(table) { overflow-x:auto }
+.card .row.between { margin-bottom:16px }
+.card .row.between h3 { margin:0 }
+.card .row.between + .hint { margin-top:0 }
+.card.empty { padding:clamp(42px,7vw,88px) 20px; line-height:2 }
+.card.empty::before {
+  content:""; display:block; margin:0 auto 14px; width:78px; height:64px;
+  background:center / contain no-repeat url(/img/documents.svg);
+}
+.fleet-empty { display:flex; align-items:center; justify-content:center; flex-direction:column; gap:10px; padding:18px 0 24px; color:var(--label-2) }
+.fleet-empty svg { width:54px; height:54px; padding:11px; border-radius:17px; color:var(--accent-text); background:var(--accent-tint); stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; fill:none }
+th,.card table th { background:var(--surface-2); font-size:13px; font-weight:600 }
+th,td { padding:14px; border-bottom:1px solid var(--separator) }
+.card table th:first-child,.card table td:first-child { padding-left:12px }
+tbody tr.click:hover { background:var(--accent-tint) }
+.kv { gap:14px 18px }
+.kv dd { overflow-wrap:anywhere }
+.modal-bg { background:rgba(9,40,34,.34) }
+.modal:not(.alert) h3:first-child { padding-bottom:15px; border-bottom:1px solid var(--separator) }
+.modal .actions { flex-wrap:wrap }
+@media(max-width:600px) {
+  .filters > .segmented { width:100% }
+  .segmented button { padding:0 10px; flex:auto }
+  .kv { grid-template-columns:86px 1fr; gap:10px }
+  .modal-bg { padding:4vh 10px 16px }
+  .modal { padding:18px }
+  .page-head h2 { font-size:20px }
+}

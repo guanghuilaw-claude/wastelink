@@ -20,11 +20,22 @@
   .types label:has(input:focus-visible) { outline: 3px solid var(--focus); }
   .submit { width: 100%; min-height: 44px; font-size: 16px; margin-top: 8px; }
   @media (max-width: 600px) { .types { grid-template-columns: 1fr; } }
+  .registration main { max-width:790px }
+  .registration header,.registration .brand { display:flex; align-items:center; gap:8px }
+  .registration header { justify-content:space-between; margin-bottom:26px }
+  .registration .brand { font-weight:700; font-size:20px }
+  .registration .en { font-size:14px; color:var(--label-2) }
+  .registration .en b,.registration .back { color:var(--accent-text) }
+  .registration .back { margin:0 }
+  .section { color:var(--label); font-size:16px }
+  .types label { padding:18px }
+  .types label:hover { box-shadow:inset 0 0 0 1px var(--accent) }
+  .types label:has(:checked) b { color:var(--accent-text) }
 </style>
 </head>
-<body>
+<body class="registration">
 <main>
-  <a class="back" href="/">‹ 返回登录</a>
+  <header><div class="brand"><img src="/img/brand.svg" width="31" height="31" alt=""><span class="cn">伟链</span><span class="en">Waste<b>Link</b></span></div><a class="back" href="/">‹ 返回登录</a></header>
   <h2>注册企业</h2>
   <p class="lead">一家企业只能选择一个角色。注册人即为企业负责人，之后可以为同事开通主管、操作员账号。</p>
   <form id="f">

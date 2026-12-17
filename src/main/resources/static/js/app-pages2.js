@@ -315,14 +315,14 @@
         ${vs.length ? `<table><thead><tr><th>车牌号</th><th>车型</th><th class="num">核载（吨）</th><th>状态</th><th>备注</th><th></th></tr></thead><tbody>
         ${vs.map(v => `<tr><td>${esc(v.plateNo)}</td><td>${esc(v.vehicleType)}</td><td class="num">${esc(v.loadCapacityTon)}</td>
           <td>${v.enabled ? '<span class="tag ok">启用</span>' : '<span class="tag">停用</span>'}</td><td class="wrap">${esc(v.remark)}</td>
-          <td><button class="btn sm ghost" data-v="${v.id}">修改</button></td></tr>`).join('')}</tbody></table>` : '<div class="muted">暂无车辆</div>'}
+          <td><button class="btn sm ghost" data-v="${v.id}">修改</button></td></tr>`).join('')}</tbody></table>` : `<div class="fleet-empty">${WL.icon("fleet")}暂无车辆</div>`}
       </div>
       <div class="card"><div class="row between"><h3>司机（${ds.length}）</h3><button class="btn sm" id="addD">新增司机</button></div>
         <p class="hint">司机不需要平台账号，由本企业录入。</p>
         ${ds.length ? `<table><thead><tr><th>姓名</th><th>关系</th><th>电话</th><th>身份证号</th><th>驾驶证号</th><th>状态</th><th></th></tr></thead><tbody>
         ${ds.map(d => `<tr><td>${esc(d.name)}</td><td>${esc(d.employmentTypeLabel)}</td><td>${esc(d.phone)}</td><td>${esc(d.idCardNo)}</td><td>${esc(d.licenseNo)}</td>
           <td>${d.enabled ? '<span class="tag ok">启用</span>' : '<span class="tag">停用</span>'}</td>
-          <td><button class="btn sm ghost" data-d="${d.id}">修改</button></td></tr>`).join('')}</tbody></table>` : '<div class="muted">暂无司机</div>'}
+          <td><button class="btn sm ghost" data-d="${d.id}">修改</button></td></tr>`).join('')}</tbody></table>` : `<div class="fleet-empty">${WL.icon("users")}暂无司机</div>`}
       </div>`;
     const vMap = Object.fromEntries(vs.map(v => [v.id, v]));
     const dMap = Object.fromEntries(ds.map(d => [d.id, d]));

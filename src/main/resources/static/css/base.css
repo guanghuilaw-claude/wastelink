@@ -149,3 +149,41 @@ tbody tr:hover td { background: var(--fill); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* 企业端、平台管理和登录注册共用的配色与控件 */
+:root {
+  --r-control:9px;
+  --r-card:14px;
+  --r-sheet:18px;
+  --accent:#087961;
+  --accent-hover:#055948;
+  --focus:rgba(8,121,97,.32);
+  --shadow-card:0 3px 10px #153e3405,0 0 0 1px var(--separator);
+}
+@media (prefers-color-scheme:light) and (prefers-contrast:no-preference) {
+  :root {
+    --bg:#f4f8f7;
+    --surface-2:#f6faf9;
+    --label:#183832;
+    --label-2:#526d66;
+    --label-3:#627972;
+    --separator:#dfeae6;
+    --accent-text:#087961;
+    --accent-tint:#e4f5ed;
+    --fill:#ebf3f0;
+    --fill-hover:#dcece6;
+  }
+}
+.btn:not(.sm) { min-height:38px; padding-inline:17px; font-weight:600 }
+.btn.sm { min-height:31px; padding-inline:11px }
+.btn.ghost { color:var(--accent-text) }
+input:not([type=checkbox],[type=radio]),select,textarea { min-height:39px; max-width:100% }
+label > span { font-size:13px; margin-bottom:6px }
+.grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr)) }
+.grid > * { min-width:0 }
+h2 { font-size:23px; line-height:1.4; overflow-wrap:anywhere }
+@media(max-width:600px){
+  .card { padding:16px }
+  .row { gap:6px }
+  .btn + .btn { margin-left:0 }
+}

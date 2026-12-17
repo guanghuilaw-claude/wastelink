@@ -12,20 +12,39 @@
     ]);
     const todoC = contracts.items.filter(c => c.awaitingMyConfirmation);
     const todoS = settlements.items.filter(s => s.awaitingMyConfirmation);
+    const metrics = [
+      ['fleet', '过磅车次', o.ticketCount, '车'],
+      ['tickets', '过磅净重', ton(o.netWeight), '吨'],
+      ['statements', '未结算', o.unsettledTicketCount, '车'],
+      ['settlements', '应收', money(o.receivable), '元'],
+      ['settlements', '应付', money(o.payable), '元'],
+    ];
+    const links = [['contracts', '合同管理'], ['tickets', '地磅单'], ['reports', '检测报告'], ['settlements', '结算管理']];
+    const task = (path, label, rows, table) => `
+      <section class="wl-task">
+        <header>${WL.icon(path)}待确认${label}<b>${rows.length}</b><a href="#/${path}">查看全部 ›</a></header>
+        ${rows.length ? `<div class="wl-scroll">${table}</div>` :
+          `<div class="wl-clear"><span>✓</span>暂无待确认的${label}</div>`}
+      </section>`;
     main.innerHTML = `
-      <div class="page-head"><h2>概览</h2><span class="muted small">本月 ${monthStart()} 至 ${today()}</span></div>
-      <div class="stats">
-        <div class="stat"><div class="k">过磅车次</div><div class="v">${o.ticketCount}<span class="u">车</span></div></div>
-        <div class="stat"><div class="k">过磅净重</div><div class="v">${ton(o.netWeight)}<span class="u">吨</span></div></div>
-        <div class="stat"><div class="k">未结算</div><div class="v">${o.unsettledTicketCount}<span class="u">车</span></div></div>
-        <div class="stat"><div class="k">应收</div><div class="v">${money(o.receivable)}<span class="u">元</span></div></div>
-        <div class="stat"><div class="k">应付</div><div class="v">${money(o.payable)}<span class="u">元</span></div></div>
-      </div>
-      <div class="card"><h3>待我确认的合同（${todoC.length}）</h3>
-        ${todoC.length ? `<table>${todoC.map(c => `<tr class="click" data-h="#/contracts/${c.id}"><td>${esc(c.contractNo)}</td><td class="wrap">${esc(c.name)}</td><td class="wrap">${esc(c.sellerName)} → ${esc(c.buyerName)}</td></tr>`).join('')}</table>` : '<div class="muted">没有需要你确认的合同</div>'}
-      </div>
-      <div class="card"><h3>待我确认的结算单（${todoS.length}）</h3>
-        ${todoS.length ? `<table>${todoS.map(s => `<tr class="click" data-h="#/settlements/${s.id}"><td>${esc(s.settlementNo)}</td><td class="wrap">${esc(s.contractName)}</td><td>${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${money(s.totalAmount)} 元</td></tr>`).join('')}</table>` : '<div class="muted">没有需要你确认的结算单</div>'}
+      <div class="wl-home">
+        <header class="wl-title"><h2>工作台</h2><span>${today().replace('-', '年').replace('-', '月')}日　${new Date().toLocaleDateString('zh-CN', {weekday:'long'})}</span></header>
+        <section class="wl-banner">
+          <h2>你好，${esc(App.acc.displayName)}</h2>
+          <p>${esc(App.acc.tenantName)}</p>
+          <a href="#/stats">查看统计报表　→</a>
+        </section>
+        <div class="wl-title"><h3>本月概览</h3><span>${monthStart()} 至 ${today()}</span></div>
+        <div class="wl-metrics">${metrics.map(([icon,label,value,unit]) => `
+          <section><div>${WL.icon(icon)}${label}</div><strong>${value}</strong> ${unit}</section>`).join('')}</div>
+        <h3>快捷入口</h3>
+        <div class="wl-links">${links.map(([path,name]) => `
+          <a href="#/${path}">${WL.icon(path)}${name}<span>↗</span></a>`).join('')}</div>
+        <h3>我的待办</h3>
+        <div class="wl-tasks">
+          ${task('contracts','合同',todoC, `<table>${todoC.map(c => `<tr class="click" data-h="#/contracts/${c.id}"><td>${esc(c.contractNo)}</td><td class="wrap">${esc(c.name)}</td><td class="wrap">${esc(c.sellerName)} → ${esc(c.buyerName)}</td></tr>`).join('')}</table>`)}
+          ${task('settlements','结算单',todoS, `<table>${todoS.map(s => `<tr class="click" data-h="#/settlements/${s.id}"><td>${esc(s.settlementNo)}</td><td class="wrap">${esc(s.contractName)}</td><td>${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${money(s.totalAmount)} 元</td></tr>`).join('')}</table>`)}
+        </div>
       </div>`;
     bindRowLinks(main);
   };

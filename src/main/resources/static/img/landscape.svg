@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 490 162">
+<defs>
+<linearGradient id="hill" x2="1" y2=".3"><stop stop-color="#9adaa9"/><stop offset="1" stop-color="#43ae90"/></linearGradient>
+<linearGradient id="box" x2=".1" y2="1"><stop stop-color="#26b792"/><stop offset="1" stop-color="#057565"/></linearGradient>
+<g id="fan" fill="#fff"><path d="M-1 0h2l2 82h-6z"/><path id="blade" d="M0 0Q-6-17 1-39Q4-15 0 0"/><use href="#blade" transform="rotate(120)"/><use href="#blade" transform="rotate(240)"/><circle r="3"/></g>
+<g id="tree"><path fill="#147e68" d="M0 0Q-19 0-5-28Q0-38 5-28Q19 0 0 0"/><path stroke="#085c56" stroke-width="2" d="M0 6v-24"/></g>
+<g id="wheel"><circle r="10" fill="#123e41"/><circle r="5.5" fill="#d2eee5"/><circle r="3" fill="#548683"/></g>
+</defs>
+<circle cx="324" cy="57" r="36" fill="#fff6c5"/>
+<path fill="#fff" opacity=".8" d="M126 49q1-6 12-6a14 14 0 0 1 27-1q12 0 14 7zM362 30q2-6 13-5a10 10 0 0 1 19 0q9-1 11 5z"/>
+<path fill="#a5dbc7" d="M50 138Q170 48 260 80T490 40V162H50"/>
+<use href="#fan" transform="translate(225 45)"/><use href="#fan" transform="translate(161 79) scale(.58)"/>
+<path fill="#77c8ad" d="M50 146Q215 106 309 78T490 102V162H50"/>
+<path fill="url(#hill)" d="M0 152Q168 47 343 112Q395 76 490 72V162H0"/>
+<path fill="#228f79" d="M0 162Q118 104 255 122T490 92V162"/>
+<use href="#tree" x="406" y="109"/><use href="#tree" transform="translate(437 111) scale(1.55)"/><use href="#tree" transform="translate(199 111) scale(.7)"/>
+<path fill="#b2e4b4" d="M58 162Q234 90 490 118V162"/>
+<path fill="#548887" d="M99 162Q240 108 490 123V145Q289 121 176 162"/>
+<path d="M139 162Q256 119 490 133" fill="none" stroke="white" stroke-width="2" stroke-dasharray="16 13"/>
+<g transform="translate(242 62)">
+<ellipse cx="72" cy="64" rx="82" ry="5" fill="#175c54" opacity=".4"/>
+<path fill="#124645" d="M0 47h148v10H0z"/>
+<path fill="#fff" d="M105 10h25q5 0 8 6l10 20v15h-43z"/>
+<path fill="#205e63" d="M113 16h18l10 19h-28z"/>
+<path fill="#91d4cb" d="M119 16h6l9 19h-6z"/>
+<path fill="#ffbd42" d="M139 43h9v5h-9z"/>
+<path fill="url(#box)" d="M0 0h100v47H0z"/>
+<path fill="#086158" d="M0 0l-12 8 1 35 11 4z"/>
+<path stroke="#8be7b7" d="M4 4h91M4 43h91"/>
+<text x="50" y="34" text-anchor="middle" fill="white" font-family="Segoe UI Symbol,sans-serif" font-size="30">♻</text>
+<use href="#wheel" x="14" y="55"/><use href="#wheel" x="39" y="55"/><use href="#wheel" x="125" y="55"/>
+</g>
+<path fill="#086c60" d="M320 162q100-30 170-20v20M0 162q45-24 100 0"/>
+</svg>
