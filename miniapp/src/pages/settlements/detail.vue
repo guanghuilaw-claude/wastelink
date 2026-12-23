@@ -55,7 +55,7 @@
             <text class="plate">{{ i.plateNo }}</text>
             <text class="amt">{{ money(i.amount) }}</text>
           </view>
-          <view class="cell-sub num">{{ shortDt(i.weighedAt) }} · {{ ton(i.netWeight) }} 吨{{ i.calorificValue == null ? ' · 未抽检' : ' · ' + i.calorificValue + ' 大卡 · 含水 ' + i.moisture + '%' }}</view>
+          <view class="cell-sub num">{{ shortDt(i.weighedAt) }} · {{ ton(i.netWeight) }} 吨{{ i.calorificValue == null ? '' : ' · ' + i.calorificValue + ' 大卡 · 含水 ' + i.moisture + '%' }}</view>
           <view class="cell-sub num">
             {{ i.tierLabel === '未抽检' ? '未抽检 · 合格单价' : (i.tierLabel || '—') + ' 档' }} · {{ i.unitPrice === null || i.unitPrice === undefined ? '单价待定' : money(i.unitPrice) + ' 元/吨' }}
           </view>

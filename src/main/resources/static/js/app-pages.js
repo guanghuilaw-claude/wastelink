@@ -259,7 +259,7 @@
           <td>${esc(t.ticketNo)}</td><td>${esc(t.contractNo)}</td><td>${esc(t.plateNo)}</td><td>${esc(t.driverName)}</td>
           <td class="num">${ton(t.grossWeight)}</td><td class="num">${ton(t.tareWeight)}</td><td class="num"><b>${ton(t.netWeight)}</b></td>
           <td>${dt(t.weighedAt)}</td>
-          <td>${t.qualityReportId ? `${esc(t.calorificValue)} 大卡 / ${esc(t.moisture)}%<br><span class="tag ${t.reportStatus === '已确认' ? 'ok' : 'warn'}">${esc(t.reportStatus)}</span>` : '<span class="tag">无报告 · 未抽检</span>'}</td>
+          <td>${t.qualityReportId ? `${esc(t.calorificValue)} 大卡 / ${esc(t.moisture)}%<br><span class="tag ${t.reportStatus === '已确认' ? 'ok' : 'warn'}">${esc(t.reportStatus)}</span>` : '<span class="muted small">未抽检</span>'}</td>
           <td>${App.isPlant ? `<button class="btn sm ghost" data-edit="${t.id}">修改</button><button class="btn sm danger" data-del="${t.id}">删除</button>` : ''}
               ${App.T === 'SUPPLY_CHAIN' ? `<button class="btn sm ghost" data-src="${t.id}">${t.sourceContractId ? '改' : ''}关联收购合同</button>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>` : '<div class="card empty">没有符合条件的地磅单</div>'}

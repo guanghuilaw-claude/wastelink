@@ -50,7 +50,7 @@
   function settledNote(list) {
     if (!list.length) return '';
     const tickets = [...new Set(list.map(x => x.ticketNo))], sheets = [...new Set(list.map(x => x.settlementNo))];
-    return `<br><span class="tag warn">${tickets.length} 车已按未抽检结算</span><br><span class="muted">${esc(sheets.join('、'))} 的金额未按本报告计算</span>`;
+    return `<br><span class="muted">${esc(tickets.join('、'))} 已结算（${esc(sheets.join('、'))}），金额不随本报告调整</span>`;
   }
 
   async function review(id, approve, revision) {
@@ -73,21 +73,11 @@
 
   function ticketChecks(tickets) {
     return tickets.length ? `<div class="check-list">
-      ${tickets.map(t => `<label><input type="checkbox" name="t" value="${t.id}"> ${esc(t.ticketNo)} · ${esc(t.plateNo)} · ${ton(t.netWeight)} 吨 · ${dt(t.weighedAt)}${t.unsampledSettlementNos.length ? ' <span class="tag warn">已按未抽检结算</span>' : ''}</label>`).join('')}</div>`
+      ${tickets.map(t => `<label><input type="checkbox" name="t" value="${t.id}"> <span>${esc(t.ticketNo)} · ${esc(t.plateNo)} · ${ton(t.netWeight)} 吨 · ${dt(t.weighedAt)}${t.unsampledSettlementNos.length ? '<span class="muted"> · 已结算</span>' : ''}</span></label>`).join('')}</div>
+      ${tickets.some(t => t.unsampledSettlementNos.length) ? '<p class="muted small">标“已结算”的车次补挂报告后，结算单金额不变。</p>' : ''}`
       : '<p class="muted">近 90 天没有未关联报告的地磅单</p>';
   }
   const pickedTickets = form => [...form.querySelectorAll('input[name=t]:checked')].map(i => +i.value);
-
-  /** 选中的车次里有已按未抽检结算的：提示后由用户决定是否继续。取消则抛出，让弹窗保持打开。 */
-  async function confirmSettled(tickets, ids) {
-    const hit = tickets.filter(t => ids.includes(t.id) && t.unsampledSettlementNos.length);
-    if (!hit.length) return;
-    const sheets = [...new Set(hit.flatMap(t => t.unsampledSettlementNos))];
-    const ok = await WL.alert({ title: `${hit.length} 车已按未抽检结算`,
-      message: `结算单 ${sheets.join('、')} 的金额不会因为补挂报告而改变。从未确认过的结算单可以作废后重新生成；确认过的需申请修改后改价。`,
-      confirmText: '仍要关联' });
-    if (!ok) throw new Error('已取消');
-  }
 
   async function uploadDialog(contractId) {
     const tickets = await ticketsWithoutReport(contractId);
@@ -108,7 +98,6 @@
         const data = { reportNo: v.reportNo, labName: v.labName, sampledOn: v.sampledOn || null, reportedOn: v.reportedOn,
           calorificValue: +v.calorificValue, moisture: +v.moisture, remark: v.remark, contractId: +contractId,
           ticketIds: pickedTickets(form) };
-        await confirmSettled(tickets, data.ticketIds);
         const fd = new FormData();
         fd.append('data', new Blob([JSON.stringify(data)], { type: 'application/json' }));
         if (form.file.files[0]) fd.append('file', form.file.files[0]);
@@ -120,9 +109,7 @@
   async function linkDialog(contractId, reportId) {
     const tickets = await ticketsWithoutReport(contractId);
     App.modal('关联地磅单', ticketChecks(tickets), async form => {
-      const ticketIds = pickedTickets(form);
-      await confirmSettled(tickets, ticketIds);
-      await api('POST', `/api/quality-reports/${reportId}/tickets`, { ticketIds });
+      await api('POST', `/api/quality-reports/${reportId}/tickets`, { ticketIds: pickedTickets(form) });
       toast('已关联'); App.route();
     });
   }
