@@ -48,7 +48,7 @@
 
     <view class="section-title">备注</view>
     <view class="group"><view class="cell"><textarea v-model="form.remark" placeholder="选填" placeholder-class="input-placeholder" maxlength="500" /></view></view>
-    <view class="footnote">{{ r.isPlant ? '焚烧厂上传的报告直接生效。' : '上传后由焚烧厂确认，确认后用于结算。' }}</view>
+    <view class="footnote">{{ !r.isPlant ? '上传后由焚烧厂确认，确认后用于结算。' : r.isManager ? '主管和负责人上传的报告直接生效。' : '上传后由本厂主管或负责人确认，确认后用于结算。' }}</view>
 
     <view class="bar">
       <button class="btn" hover-class="btn-hover" :disabled="busy" @tap="submit">{{ busy ? '正在上传…' : '上传' }}</button>

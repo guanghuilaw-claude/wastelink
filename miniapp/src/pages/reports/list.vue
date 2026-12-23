@@ -26,7 +26,7 @@
           <view class="chevron" />
         </view>
       </view>
-      <view v-if="r.isPlant && items.some(x => x.status === 'PENDING')" class="footnote">待确认的报告由焚烧厂确认后才用于结算。点报告可以确认或退回。</view>
+      <view v-if="r.isPlant && items.some(x => x.status === 'PENDING')" class="footnote">{{ r.isManager ? '待确认的报告确认后才用于结算。点报告可以确认或退回。' : '待确认的报告由本厂主管或负责人确认后才用于结算。' }}</view>
     </block>
 
     <view v-if="canUpload" class="bar">
@@ -75,7 +75,7 @@ function upload() {
 function act(x) {
   const list = []
   if (x.hasFile) list.push('查看报告照片')
-  if (r.isPlant && x.status === 'PENDING') list.push('确认报告', '退回报告')
+  if (r.isPlant && r.isManager && x.status === 'PENDING') list.push('确认报告', '退回报告')
   if (!list.length) return
   uni.showActionSheet({
     itemList: list,

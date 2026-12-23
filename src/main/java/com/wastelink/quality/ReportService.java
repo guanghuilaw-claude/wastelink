@@ -2,6 +2,8 @@ package com.wastelink.quality;
 
 import com.wastelink.access.ContractAccess;
 import com.wastelink.common.BizException;
+import com.wastelink.common.UserRole;
+import com.wastelink.security.SecurityUtils;
 import com.wastelink.contract.Contract;
 import com.wastelink.contract.ContractRepository;
 import com.wastelink.settlement.UnsampledSettlements;
@@ -42,7 +44,8 @@ public class ReportService {
     }
 
     /**
-     * 上传检测报告（供货合同双方均可）。焚烧厂上传的直接视为已确认；对方上传的需焚烧厂确认。
+     * 上传检测报告（供货合同双方均可）。焚烧厂主管或负责人上传的直接视为已确认；
+     * 焚烧厂操作员和对方上传的需主管或负责人确认。
      */
     @Transactional
     public ReportDtos.ReportView upload(Long myTenantId, ReportDtos.ReportRequest req, MultipartFile file) {
@@ -63,27 +66,30 @@ public class ReportService {
         r.setCalorificValue(req.calorificValue());
         r.setMoisture(req.moisture());
         r.setRemark(req.remark());
-        boolean byIncinerator = myTenantId.equals(c.getBuyerTenantId());
-        r.setStatus(byIncinerator ? QualityReport.Status.CONFIRMED : QualityReport.Status.PENDING);
-        r.setConfirmedAt(byIncinerator ? Instant.now() : null);
+        boolean approver = canApprove(c, myTenantId);
+        r.setStatus(approver ? QualityReport.Status.CONFIRMED : QualityReport.Status.PENDING);
+        r.setConfirmedAt(approver ? Instant.now() : null);
         if (file != null && !file.isEmpty()) {
             r.setFilePath(storage.save(file));
             r.setFileName(file.getOriginalFilename());
         }
         reports.save(r);
         if (req.ticketIds() != null && !req.ticketIds().isEmpty()) {
-            link(r, req.ticketIds(), byIncinerator);
+            link(r, req.ticketIds(), approver);
         }
         return view(r);
     }
 
-    /** 焚烧厂确认或退回 */
+    /** 焚烧厂主管或负责人确认、退回 */
     @Transactional
     public ReportDtos.ReportView review(Long id, Long myTenantId, ReportDtos.ReviewRequest req) {
         QualityReport r = loadForUpdate(id, myTenantId);
         Contract c = contracts.findById(r.getContractId()).orElseThrow();
         if (!myTenantId.equals(c.getBuyerTenantId())) {
             throw BizException.forbidden("检测报告由焚烧厂确认");
+        }
+        if (!canApprove(c, myTenantId)) {
+            throw BizException.forbidden("检测报告须由焚烧厂的主管或负责人确认");
         }
         if (!req.approve()) {
             ensureNotUsed(r);
@@ -107,7 +113,7 @@ public class ReportService {
         if (!access.canSee(c)) {
             throw BizException.forbidden("只有供货合同双方可以为检测报告关联地磅单");
         }
-        link(r, ticketIds, myTenantId.equals(c.getBuyerTenantId()));
+        link(r, ticketIds, canApprove(c, myTenantId));
         return view(r);
     }
 
@@ -135,7 +141,13 @@ public class ReportService {
         return new FileRef(storage.resolve(r.getFilePath()), r.getFileName());
     }
 
-    private void link(QualityReport r, Set<Long> ticketIds, boolean byIncinerator) {
+    /** 确认结果直接决定结算单价，只有焚烧厂的主管和负责人有这个权限 */
+    private static boolean canApprove(Contract c, Long myTenantId) {
+        UserRole role = SecurityUtils.current().role();
+        return myTenantId.equals(c.getBuyerTenantId()) && (role == UserRole.OWNER || role == UserRole.SUPERVISOR);
+    }
+
+    private void link(QualityReport r, Set<Long> ticketIds, boolean approver) {
         List<WeighbridgeTicket> ts = tickets.findAllById(ticketIds);
         if (ts.size() != ticketIds.size()) {
             throw BizException.notFound("部分地磅单");
@@ -148,9 +160,9 @@ public class ReportService {
             if (r.getId().equals(t.getQualityReportId())) {
                 continue;
             }
-            // 焚烧厂确认的是当时看到的那些车次，之后要加车次只能由焚烧厂来加
-            if (r.getStatus() == QualityReport.Status.CONFIRMED && !byIncinerator) {
-                throw BizException.badRequest("报告 " + r.getReportNo() + " 已由焚烧厂确认，新的地磅单只能由焚烧厂关联");
+            // 焚烧厂确认的是当时看到的那些车次，之后要加车次等于再确认一次
+            if (r.getStatus() == QualityReport.Status.CONFIRMED && !approver) {
+                throw BizException.badRequest("报告 " + r.getReportNo() + " 已由焚烧厂确认，新的地磅单只能由焚烧厂的主管或负责人关联");
             }
             if (t.getQualityReportId() != null) {
                 Integer n = jdbc.queryForObject("SELECT count(*) FROM settlement_item WHERE ticket_id = ? AND active",
@@ -158,12 +170,12 @@ public class ReportService {
                 if (n != null && n > 0) {
                     throw BizException.badRequest("地磅单 " + t.getTicketNo() + " 已结算，不能更换检测报告");
                 }
-                // 已确认的报告只有焚烧厂能换，且只能换成另一份已确认的
+                // 已确认的报告只有焚烧厂主管或负责人能换，且只能换成另一份已确认的
                 QualityReport old = reports.findForUpdate(t.getQualityReportId()).orElseThrow();
                 if (old.getStatus() == QualityReport.Status.CONFIRMED
-                        && !(byIncinerator && r.getStatus() == QualityReport.Status.CONFIRMED)) {
+                        && !(approver && r.getStatus() == QualityReport.Status.CONFIRMED)) {
                     throw BizException.badRequest("地磅单 " + t.getTicketNo() + " 已有焚烧厂确认的检测报告 "
-                            + old.getReportNo() + "，不能替换；如原报告有误，请由焚烧厂上传正确的报告");
+                            + old.getReportNo() + "，不能替换；如原报告有误，请由焚烧厂主管或负责人上传正确的报告");
                 }
                 // 原报告少了一车，停在旧页面上的确认同样作废
                 old.setRevision(old.getRevision() + 1);

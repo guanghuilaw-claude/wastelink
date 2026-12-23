@@ -1010,7 +1010,7 @@ class BusinessFlowIT {
         long c = newTicket(sc, "RV-C", "2026-07-01");
         JsonNode denied = call(post("/api/quality-reports/" + id + "/tickets"), chain,
                 Map.of("ticketIds", new long[]{c}), 400);
-        assertThat(denied.get("message").asText()).contains("只能由焚烧厂关联");
+        assertThat(denied.get("message").asText()).contains("只能由焚烧厂的主管或负责人关联");
         ok(post("/api/quality-reports/" + id + "/tickets"), plant, Map.of("ticketIds", new long[]{c}));
 
         // 结算单：焚烧厂页面停在旧金额时点确认，卖方已改价 → 拒绝
@@ -1140,6 +1140,46 @@ class BusinessFlowIT {
         ok(get("/api/tickets").param("contractId", "" + contractId), token, null)
                 .at("/items/0/unsampledSettlementNos").forEach(n -> nos.add(n.asText()));
         return nos;
+    }
+
+    @Test
+    @Order(27)
+    void 检测报告只有焚烧厂主管和负责人能确认_操作员上传也要确认() throws Exception {
+        long sc = newContract(plantId);
+        ok(confirmContract(sc), plant, null);
+        long opId = ok(post("/api/users"), plant, Map.of("username", "plant_op27", "password", "password123",
+                "displayName", "过磅员", "role", "OPERATOR")).get("id").asLong();
+        long supId = ok(post("/api/users"), plant, Map.of("username", "plant_sup27", "password", "password123",
+                "displayName", "主管", "role", "SUPERVISOR")).get("id").asLong();
+        String op = tokenOf("plant_op27", "password123"), sup = tokenOf("plant_sup27", "password123");
+        long a = newTicket(sc, "RP-A", "2026-09-01");
+        long b = newTicket(sc, "RP-B", "2026-09-01");
+        Map<String, Object> data = new java.util.HashMap<>(Map.of("reportNo", "RP-1", "contractId", sc,
+                "labName", "检测中心", "reportedOn", "2026-09-02", "calorificValue", 4500, "moisture", 30,
+                "ticketIds", new long[]{a}));
+
+        // 没分配到这份合同的主管看不到
+        ok(put("/api/contracts/" + sc + "/members"), plant, Map.of("userIds", List.of(opId)));
+        JsonNode r = ok(multipart("/api/quality-reports").file(reportData(data)), op, null);
+        long id = r.get("id").asLong();
+        assertThat(r.get("status").asText()).isEqualTo("PENDING");
+        call(post("/api/quality-reports/" + id + "/review"), sup, approval(id), 404);
+
+        JsonNode denied = call(post("/api/quality-reports/" + id + "/review"), op, approval(id), 403);
+        assertThat(denied.get("message").asText()).contains("主管或负责人");
+        call(post("/api/quality-reports/" + id + "/review"), op, Map.of("approve", false), 403);
+
+        ok(put("/api/contracts/" + sc + "/members"), plant, Map.of("userIds", List.of(opId, supId)));
+        assertThat(ok(post("/api/quality-reports/" + id + "/review"), sup, approval(id)).get("status").asText())
+                .isEqualTo("CONFIRMED");
+        // 往已确认的报告上加车次等于再确认一次
+        call(post("/api/quality-reports/" + id + "/tickets"), op, Map.of("ticketIds", new long[]{b}), 400);
+        ok(post("/api/quality-reports/" + id + "/tickets"), sup, Map.of("ticketIds", new long[]{b}));
+
+        data.put("reportNo", "RP-2");
+        data.remove("ticketIds");
+        assertThat(ok(multipart("/api/quality-reports").file(reportData(data)), sup, null).get("status").asText())
+                .isEqualTo("CONFIRMED");
     }
 
     String bindTicketFor(String code) throws Exception {

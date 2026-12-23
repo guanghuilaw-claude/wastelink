@@ -21,7 +21,8 @@
     main.innerHTML = `
       <div class="page-head"><h2>第三方检测报告</h2>${contract.status !== 'PENDING' ? '<button class="btn" id="up">上传检测报告</button>' : ''}</div>
       <div class="filters"><select id="cid">${App.options(supply, 'id', c => c.contractNo + ' ' + c.name, cid)}</select></div>
-      <p class="hint">低位热值和含水率以第三方检测报告为准。${App.isPlant ? '焚烧厂上传的报告直接生效；供应链服务企业上传的需焚烧厂确认。' : '上传后需焚烧厂确认才能用于结算。'}</p>
+      <p class="hint">低位热值和含水率以第三方检测报告为准。${!App.isPlant ? '上传后需焚烧厂主管或负责人确认才能用于结算。'
+        : App.isManager ? '主管和负责人上传的报告直接生效；操作员和对方上传的需主管或负责人确认。' : '你上传的报告需本厂主管或负责人确认后才能用于结算。'}</p>
       ${list.length ? `<div class="table-wrap"><table>
         <thead><tr><th>报告编号</th><th>检测机构</th><th>报告日期</th><th class="num">低位热值（大卡）</th><th class="num">含水率（%）</th><th>关联磅单</th><th>状态</th><th></th></tr></thead>
         <tbody>${list.map(x => `<tr>
@@ -30,8 +31,8 @@
           <td class="small wrap">${x.ticketNos.map(esc).join('、') || '—'}${settledNote(x.settledUnsampled)}</td>
           <td>${App.statusTag(x.status, x.statusLabel)}</td>
           <td>${x.hasFile ? `<button class="btn sm ghost" data-file="${x.id}">查看文件</button>` : ''}
-              ${App.isPlant || x.status !== 'CONFIRMED' ? `<button class="btn sm ghost" data-link="${x.id}">关联磅单</button>` : ''}
-              ${App.isPlant && x.status === 'PENDING' ? `<button class="btn sm" data-ok="${x.id}">确认</button><button class="btn sm danger" data-no="${x.id}">退回</button>` : ''}</td>
+              ${canApproveReport() || x.status !== 'CONFIRMED' ? `<button class="btn sm ghost" data-link="${x.id}">关联磅单</button>` : ''}
+              ${canApproveReport() && x.status === 'PENDING' ? `<button class="btn sm" data-ok="${x.id}">确认</button><button class="btn sm danger" data-no="${x.id}">退回</button>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>` : '<div class="card empty">该合同还没有检测报告</div>'}`;
     main.querySelector('#cid').onchange = e => App.go('#/reports?contractId=' + e.target.value);
     const on = (sel, fn) => main.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b.dataset[Object.keys(b.dataset)[0]]));
@@ -42,6 +43,9 @@
     const up = main.querySelector('#up');
     if (up) up.onclick = () => uploadDialog(cid);
   };
+
+  /** 检测报告只有焚烧厂的主管和负责人能确认（后端同样校验） */
+  const canApproveReport = () => App.isPlant && App.isManager;
 
   function settledNote(list) {
     if (!list.length) return '';
@@ -108,8 +112,8 @@
         const fd = new FormData();
         fd.append('data', new Blob([JSON.stringify(data)], { type: 'application/json' }));
         if (form.file.files[0]) fd.append('file', form.file.files[0]);
-        await api('POST', '/api/quality-reports', fd);
-        toast('已上传'); App.route();
+        const saved = await api('POST', '/api/quality-reports', fd);
+        toast(App.isPlant && saved.status === 'PENDING' ? '已上传，等主管或负责人确认' : '已上传'); App.route();
       }, '上传');
   }
 
