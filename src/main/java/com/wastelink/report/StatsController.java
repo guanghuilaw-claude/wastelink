@@ -53,15 +53,22 @@ public class StatsController {
         String scope = scopeSql("c.id");
         Timestamp f = ts(from);
         Timestamp t = ts(to.plusDays(1));
+        // 供应链企业同时是供货、收购两份合同的一方，同一张磅单会连出两行，先按磅单归并再汇总
         var tickets = jdbc.queryForMap("""
-                SELECT count(*) AS n, coalesce(sum(t.net_weight), 0) AS w,
-                       count(*) FILTER (WHERE NOT EXISTS (
-                           SELECT 1 FROM settlement_item si WHERE si.ticket_id = t.id AND si.contract_id = c.id AND si.active)) AS u
-                FROM weighbridge_ticket t
-                JOIN contract c ON c.id = t.contract_id OR c.id = t.source_contract_id
-                WHERE (c.seller_tenant_id = ? OR c.buyer_tenant_id = ?)
-                  AND t.weighed_at >= ? AND t.weighed_at < ?
-                """ + scope, tid, tid, f, t);
+                SELECT count(*) AS n, coalesce(sum(x.net_weight), 0) AS w,
+                       count(*) FILTER (WHERE x.unsettled) AS u
+                FROM (
+                    SELECT t.id, t.net_weight,
+                           bool_or(NOT EXISTS (SELECT 1 FROM settlement_item si
+                               WHERE si.ticket_id = t.id AND si.contract_id = c.id AND si.active)) AS unsettled
+                    FROM weighbridge_ticket t
+                    JOIN contract c ON c.id = t.contract_id OR c.id = t.source_contract_id
+                    WHERE (c.seller_tenant_id = ? OR c.buyer_tenant_id = ?)
+                      AND t.weighed_at >= ? AND t.weighed_at < ?
+                """ + scope + """
+                     GROUP BY t.id, t.net_weight
+                ) x
+                """, tid, tid, f, t);
         var money = jdbc.queryForMap("""
                 SELECT coalesce(sum(total_amount) FILTER (WHERE seller_tenant_id = ?), 0) AS recv,
                        coalesce(sum(total_amount) FILTER (WHERE buyer_tenant_id = ?), 0) AS pay,

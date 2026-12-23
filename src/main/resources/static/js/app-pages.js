@@ -191,7 +191,11 @@
       };
     }
     const btn = s => main.querySelector(s);
-    if (btn('#confirm')) btn('#confirm').onclick = async () => { await api('POST', `/api/contracts/${id}/confirm`); toast('已确认'); App.route(); };
+    if (btn('#confirm')) btn('#confirm').onclick = async () => {
+      // 带上页面上看到的条款版本；对方改过则会被拒绝，刷新后重新核对
+      try { await api('POST', `/api/contracts/${id}/confirm?termsVersion=${c.termsVersion}`); toast('已确认'); } catch { /* 已提示 */ }
+      App.route();
+    };
     if (btn('#terminate')) btn('#terminate').onclick = () => App.confirmDo('终止这份合同？', '终止后不能再录入新的地磅单，已有数据仍可查看和结算。', '终止合同', async () => {
       await api('POST', `/api/contracts/${id}/terminate`); toast('合同已终止'); App.route();
     });

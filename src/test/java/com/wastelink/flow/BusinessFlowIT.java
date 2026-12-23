@@ -87,6 +87,13 @@ class BusinessFlowIT {
         return ok(post("/api/auth/login"), null, Map.of("username", user, "password", "password123"));
     }
 
+    /** 按当前条款版本确认合同（页面上看到什么版本就带什么版本） */
+    MockHttpServletRequestBuilder confirmContract(long id) {
+        return post("/api/contracts/" + id + "/confirm")
+                .param("termsVersion", "" + jdbc.queryForObject("SELECT terms_version FROM contract WHERE id = ?",
+                        Integer.class, id));
+    }
+
     // ---------- flow ----------
 
     @Test
@@ -185,7 +192,7 @@ class BusinessFlowIT {
         // 未生效时焚烧厂不能录地磅单
         call(post("/api/tickets"), plant, ticket("X-0", 20, 10, "2026-12-10T08:00:00"), 400);
 
-        JsonNode confirmed = ok(post("/api/contracts/" + supplyContract + "/confirm"), plant, null);
+        JsonNode confirmed = ok(confirmContract(supplyContract), plant, null);
         assertThat(confirmed.get("status").asText()).isEqualTo("ACTIVE");
     }
 
@@ -215,7 +222,7 @@ class BusinessFlowIT {
         assertThat(edited.get("qualifiedPrice").decimalValue()).isEqualByComparingTo("18.00");
         assertThat(edited.at("/seller/confirmed").asBoolean()).isTrue();
         assertThat(edited.at("/buyer/confirmed").asBoolean()).isFalse();
-        assertThat(ok(post("/api/contracts/" + purchaseContract + "/confirm"), chain, null).get("status").asText())
+        assertThat(ok(confirmContract(purchaseContract), chain, null).get("status").asText())
                 .isEqualTo("ACTIVE");
 
         // 不允许的组合（如供应链公司对供应链公司）不能签约
@@ -502,7 +509,7 @@ class BusinessFlowIT {
         assertThat(c.get("qualifiedPrice").decimalValue()).isEqualByComparingTo("45.00");
         // 供应链公司看不到别人的直签合同
         call(get("/api/contracts/" + direct), chain, null, 404);
-        ok(post("/api/contracts/" + direct + "/confirm"), plant, null);
+        ok(confirmContract(direct), plant, null);
 
         JsonNode t = ok(post("/api/tickets"), plant, Map.of("ticketNo", "ZQ-001", "contractId", direct,
                 "plateNo", "浙B66666", "driverName", "李师傅", "grossWeight", 30, "tareWeight", 10,
@@ -575,7 +582,7 @@ class BusinessFlowIT {
                 "wasteType", "造纸污泥", "qualifiedPrice", 40, "startDate", "2026-12-01", "endDate", "2027-12-31"))
                 .get("id").asLong();
         jdbc.update("UPDATE contract SET qualified_price = NULL WHERE id = ?", legacy);
-        assertThat(call(post("/api/contracts/" + legacy + "/confirm"), plant, null, 400).get("message").asText())
+        assertThat(call(confirmContract(legacy), plant, null, 400).get("message").asText())
                 .contains("合格单价");
         ok(post("/api/contracts/" + legacy + "/terminate"), chain, null);
         ok(post("/api/settlements/" + id + "/confirm"), chain, null);
@@ -794,6 +801,178 @@ class BusinessFlowIT {
                 .hasMessageContaining("不能修改或删除");
         assertThatThrownBy(() -> jdbc.update("UPDATE statement_log SET reason = 'x'"))
                 .hasMessageContaining("不能修改或删除");
+    }
+
+    // ---------- 代码审查问题的回归 ----------
+
+    String tokenOf(String username, String password) throws Exception {
+        return ok(post("/api/auth/login"), null, Map.of("username", username, "password", password))
+                .get("token").asText();
+    }
+
+    /** 供应链企业与对方新签一份 2026 全年起的合同（用独立合同，不影响前面的数据） */
+    long newContract(long counterparty) throws Exception {
+        return ok(post("/api/contracts"), chain, Map.of("counterpartyTenantId", counterparty, "name", "回归合同",
+                "wasteType", "造纸污泥", "qualifiedPrice", 40, "startDate", "2026-01-01", "endDate", "2027-12-31"))
+                .get("id").asLong();
+    }
+
+    long newTicket(long contractId, String no, String day) throws Exception {
+        return ok(post("/api/tickets"), plant, Map.of("ticketNo", no, "contractId", contractId, "plateNo", "浙A00001",
+                "grossWeight", 30, "tareWeight", 10, "weighedAt", day + "T08:00:00")).get("id").asLong();
+    }
+
+    /** 两个请求同时发出，返回各自的 HTTP 状态 */
+    List<Integer> race(java.util.function.Supplier<MockHttpServletRequestBuilder> a, String tokenA, Object bodyA,
+                       java.util.function.Supplier<MockHttpServletRequestBuilder> b, String tokenB, Object bodyB)
+            throws Exception {
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        java.util.function.BiFunction<MockHttpServletRequestBuilder, Map.Entry<String, Object>,
+                java.util.concurrent.Callable<Integer>> run = (req, x) -> () -> {
+            req.header("Authorization", "Bearer " + x.getKey());
+            if (x.getValue() != null) {
+                req.contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsString(x.getValue()));
+            }
+            barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            return mvc.perform(req).andReturn().getResponse().getStatus();
+        };
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(run.apply(a.get(), new java.util.AbstractMap.SimpleEntry<>(tokenA, bodyA)));
+            var second = pool.submit(run.apply(b.get(), new java.util.AbstractMap.SimpleEntry<>(tokenB, bodyB)));
+            return List.of(first.get(), second.get());
+        }
+    }
+
+    @Test
+    @Order(18)
+    void 改角色_改密码_重置密码后旧登录失效() throws Exception {
+        long id = ok(post("/api/users"), chain, Map.of("username", "owner2", "password", "password123",
+                "displayName", "第二负责人", "role", "OWNER")).get("id").asLong();
+        String old = tokenOf("owner2", "password123");
+
+        // 只改姓名不影响登录
+        ok(put("/api/users/" + id), chain, Map.of("displayName", "改名", "role", "OWNER", "enabled", true));
+        ok(get("/api/auth/me"), old, null);
+
+        // 降为操作员：旧令牌立即作废，不能再以负责人身份建账号
+        ok(put("/api/users/" + id), chain, Map.of("displayName", "改名", "role", "OPERATOR", "enabled", true));
+        call(post("/api/users"), old, Map.of("username", "backdoor", "password", "password123",
+                "displayName", "x", "role", "OWNER"), 401);
+        String asOperator = tokenOf("owner2", "password123");
+        call(post("/api/users"), asOperator, Map.of("username", "backdoor", "password", "password123",
+                "displayName", "x", "role", "OWNER"), 403);
+
+        // 本人改密码：当前设备换发新令牌，其他登录失效
+        String other = tokenOf("owner2", "password123");
+        String fresh = ok(post("/api/auth/password"), asOperator,
+                Map.of("oldPassword", "password123", "newPassword", "password456")).get("token").asText();
+        ok(get("/api/auth/me"), fresh, null);
+        call(get("/api/auth/me"), asOperator, null, 401);
+        call(get("/api/auth/me"), other, null, 401);
+
+        // 负责人重置密码：旧令牌失效
+        ok(post("/api/users/" + id + "/reset-password"), chain, Map.of("password", "password789"));
+        call(get("/api/auth/me"), fresh, null, 401);
+        ok(get("/api/auth/me"), tokenOf("owner2", "password789"), null);
+        // 其他人的登录不受影响
+        ok(get("/api/auth/me"), chain, null);
+    }
+
+    @Test
+    @Order(19)
+    void 焚烧厂确认过的检测报告不能被对方替换() throws Exception {
+        long sc = newContract(plantId);
+        ok(confirmContract(sc), plant, null);
+        long pc = newContract(supplierId);
+        ok(confirmContract(pc), supplier, null);
+        long ticket = newTicket(sc, "RF-1", "2026-05-01");
+
+        ok(multipart("/api/quality-reports").file(reportData(Map.of("reportNo", "RF-ORIG", "contractId", sc,
+                "labName", "检测中心", "reportedOn", "2026-05-02", "calorificValue", 2000, "moisture", 30,
+                "ticketIds", new long[]{ticket}))), plant, null);
+        JsonNode denied = call(multipart("/api/quality-reports").file(reportData(Map.of("reportNo", "RF-SELLER",
+                "contractId", sc, "labName", "检测中心", "reportedOn", "2026-05-02", "calorificValue", 3500,
+                "moisture", 30, "ticketIds", new long[]{ticket}))), chain, null, 400);
+        assertThat(denied.get("message").asText()).contains("不能替换").contains("RF-ORIG");
+
+        // 经收购合同能看到报告的供应端：只能看，不能给供货合同的磅单挂报告
+        ok(put("/api/tickets/" + ticket + "/source-contract"), chain, Map.of("sourceContractId", pc));
+        long orig = jdbc.queryForObject("SELECT id FROM quality_report WHERE report_no = 'RF-ORIG'", Long.class);
+        long another = newTicket(sc, "RF-2", "2026-05-01");
+        ok(get("/api/quality-reports/" + orig), supplier, null);
+        call(post("/api/quality-reports/" + orig + "/tickets"), supplier, Map.of("ticketIds", new long[]{another}), 403);
+
+        // 焚烧厂自己发现报告有误，上传正确的可以替换
+        ok(multipart("/api/quality-reports").file(reportData(Map.of("reportNo", "RF-FIX", "contractId", sc,
+                "labName", "检测中心", "reportedOn", "2026-05-03", "calorificValue", 2600, "moisture", 30,
+                "ticketIds", new long[]{ticket}))), plant, null);
+        assertThat(jdbc.queryForObject("""
+                SELECT r.report_no FROM weighbridge_ticket t JOIN quality_report r ON r.id = t.quality_report_id
+                WHERE t.id = ?""", String.class, ticket)).isEqualTo("RF-FIX");
+    }
+
+    @Test
+    @Order(20)
+    void 合同确认须核对版本_并发修改确认与并发对账不出错() throws Exception {
+        long id = newContract(plantId);
+        Map<String, Object> change = updateBody(id, 55);
+        ok(put("/api/contracts/" + id), chain, change);
+        // 对方页面停在旧版本上点确认：拒绝
+        call(post("/api/contracts/" + id + "/confirm").param("termsVersion", "0"), plant, null, 409);
+        call(post("/api/contracts/" + id + "/confirm"), plant, null, 409);
+        assertThat(ok(confirmContract(id), plant, null).get("status").asText()).isEqualTo("ACTIVE");
+
+        // 修改与确认同时提交：只能有一个成功，结果与成功的那个一致
+        for (int i = 0; i < 8; i++) {
+            long c = newContract(plantId);
+            Map<String, Object> body = updateBody(c, 99);
+            List<Integer> r = race(() -> put("/api/contracts/" + c), chain, body,
+                    () -> post("/api/contracts/" + c + "/confirm").param("termsVersion", "0"), plant, null);
+            JsonNode now = ok(get("/api/contracts/" + c), chain, null);
+            if (now.get("status").asText().equals("ACTIVE")) {
+                assertThat(r).containsExactly(400, 200);
+                assertThat(now.get("qualifiedPrice").decimalValue()).isEqualByComparingTo("40");
+            } else {
+                assertThat(r).containsExactly(200, 409);
+                assertThat(now.get("qualifiedPrice").decimalValue()).isEqualByComparingTo("99");
+                assertThat(now.at("/buyer/confirmed").asBoolean()).isFalse();
+            }
+        }
+
+        // 双方同时生成同一期间的对账单：只能成一张
+        for (int i = 1; i <= 5; i++) {
+            String day = "2026-06-0" + i;
+            newTicket(id, "DZ-RACE-" + i, day);
+            Map<String, Object> req = Map.of("contractId", id, "periodStart", day, "periodEnd", day);
+            assertThat(race(() -> post("/api/statements"), chain, req, () -> post("/api/statements"), plant, req))
+                    .containsExactlyInAnyOrder(200, 409);
+        }
+    }
+
+    Map<String, Object> updateBody(long contractId, int qualifiedPrice) throws Exception {
+        JsonNode c = ok(get("/api/contracts/" + contractId), chain, null);
+        return Map.of("name", c.get("name").asText(), "wasteType", "造纸污泥", "startDate", "2026-01-01",
+                "endDate", "2027-12-31", "qualifiedPrice", qualifiedPrice, "rules", Map.of(
+                        "tiers", c.get("tiers"), "moistureThreshold", c.get("moistureThreshold"),
+                        "moistureDeductionRate", c.get("moistureDeductionRate"),
+                        "moistureRejectThreshold", c.get("moistureRejectThreshold")));
+    }
+
+    @Test
+    @Order(21)
+    void 供应链企业概览同一张磅单只算一次() throws Exception {
+        long sc = newContract(plantId);
+        ok(confirmContract(sc), plant, null);
+        long pc = newContract(supplierId);
+        ok(confirmContract(pc), supplier, null);
+        long ticket = newTicket(sc, "OV-1", "2026-04-10");
+        ok(put("/api/tickets/" + ticket + "/source-contract"), chain, Map.of("sourceContractId", pc));
+        for (String token : List.of(chain, plant, supplier)) {
+            JsonNode o = ok(get("/api/stats/overview?from=2026-04-10&to=2026-04-10"), token, null);
+            assertThat(o.get("ticketCount").asInt()).isEqualTo(1);
+            assertThat(o.get("netWeight").decimalValue()).isEqualByComparingTo("20");
+            assertThat(o.get("unsettledTicketCount").asInt()).isEqualTo(1);
+        }
     }
 
     String bindTicketFor(String code) throws Exception {

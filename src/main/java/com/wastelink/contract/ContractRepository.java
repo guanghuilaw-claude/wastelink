@@ -1,11 +1,19 @@
 package com.wastelink.contract;
 
+import jakarta.persistence.LockModeType;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 public interface ContractRepository extends JpaRepository<Contract, Long> {
+
+    /** 锁住合同行再读：修改、确认、终止、生成对账单按先后顺序执行 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM Contract c WHERE c.id = :id")
+    Optional<Contract> findForUpdate(Long id);
 
     @Query("""
             SELECT c FROM Contract c

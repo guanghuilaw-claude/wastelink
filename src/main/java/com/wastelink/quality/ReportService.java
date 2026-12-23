@@ -68,7 +68,7 @@ public class ReportService {
         }
         reports.save(r);
         if (req.ticketIds() != null && !req.ticketIds().isEmpty()) {
-            link(r, req.ticketIds());
+            link(r, req.ticketIds(), byIncinerator);
         }
         return view(r);
     }
@@ -96,7 +96,12 @@ public class ReportService {
     @Transactional
     public ReportDtos.ReportView linkTickets(Long id, Long myTenantId, Set<Long> ticketIds) {
         QualityReport r = loadVisible(id, myTenantId);
-        link(r, ticketIds);
+        // 经收购合同能看到报告的一方只能看，不能改供货合同的磅单
+        Contract c = contracts.findById(r.getContractId()).orElseThrow();
+        if (!access.canSee(c)) {
+            throw BizException.forbidden("只有供货合同双方可以为检测报告关联地磅单");
+        }
+        link(r, ticketIds, myTenantId.equals(c.getBuyerTenantId()));
         return view(r);
     }
 
@@ -124,7 +129,7 @@ public class ReportService {
         return new FileRef(storage.resolve(r.getFilePath()), r.getFileName());
     }
 
-    private void link(QualityReport r, Set<Long> ticketIds) {
+    private void link(QualityReport r, Set<Long> ticketIds, boolean byIncinerator) {
         List<WeighbridgeTicket> ts = tickets.findAllById(ticketIds);
         if (ts.size() != ticketIds.size()) {
             throw BizException.notFound("部分地磅单");
@@ -138,6 +143,13 @@ public class ReportService {
                         Integer.class, t.getId());
                 if (n != null && n > 0) {
                     throw BizException.badRequest("地磅单 " + t.getTicketNo() + " 已结算，不能更换检测报告");
+                }
+                // 已确认的报告只有焚烧厂能换，且只能换成另一份已确认的
+                QualityReport old = reports.findById(t.getQualityReportId()).orElseThrow();
+                if (old.getStatus() == QualityReport.Status.CONFIRMED
+                        && !(byIncinerator && r.getStatus() == QualityReport.Status.CONFIRMED)) {
+                    throw BizException.badRequest("地磅单 " + t.getTicketNo() + " 已有焚烧厂确认的检测报告 "
+                            + old.getReportNo() + "，不能替换；如原报告有误，请由焚烧厂上传正确的报告");
                 }
             }
             t.setQualityReportId(r.getId());

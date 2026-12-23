@@ -25,6 +25,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -62,7 +63,8 @@ public class StatementService {
 
     @Transactional
     public StatementDtos.StatementView generate(Long me, StatementDtos.GenerateRequest req) {
-        Contract c = contracts.findById(req.contractId()).filter(access::canSee)
+        // 锁住合同行：同一合同的生成请求排队，后到者能查到先生成的那张
+        Contract c = contracts.findForUpdate(req.contractId()).filter(access::canSee)
                 .orElseThrow(() -> BizException.notFound("合同"));
         if (c.getStatus() == Contract.Status.PENDING) {
             throw BizException.badRequest("合同尚未生效，不能对账");
@@ -175,7 +177,7 @@ public class StatementService {
     /** 生成方在对方确认前撤回 */
     @Transactional
     public StatementDtos.StatementView cancel(Long id, Long me) {
-        Statement s = load(id, me);
+        Statement s = loadForUpdate(id, me);
         requirePending(s);
         if (!me.equals(s.getCreatedByTenantId())) {
             throw BizException.badRequest("只有生成对账单的一方可以撤回");
@@ -210,7 +212,16 @@ public class StatementService {
     }
 
     private Statement load(Long id, Long me) {
-        return statements.findById(id).filter(s -> s.isParty(me) && access.scope().allows(s.getContractId()))
+        return accessible(statements.findById(id), me);
+    }
+
+    /** 确认、异议、撤回前先锁行，避免撤回后又被确认 */
+    private Statement loadForUpdate(Long id, Long me) {
+        return accessible(statements.findForUpdate(id), me);
+    }
+
+    private Statement accessible(Optional<Statement> found, Long me) {
+        return found.filter(s -> s.isParty(me) && access.scope().allows(s.getContractId()))
                 .orElseThrow(() -> BizException.notFound("对账单"));
     }
 
@@ -221,7 +232,7 @@ public class StatementService {
     }
 
     private Statement loadPendingForCounterparty(Long id, Long me) {
-        Statement s = load(id, me);
+        Statement s = loadForUpdate(id, me);
         requirePending(s);
         if (me.equals(s.getCreatedByTenantId())) {
             throw BizException.badRequest("对账单须由合同对方确认");

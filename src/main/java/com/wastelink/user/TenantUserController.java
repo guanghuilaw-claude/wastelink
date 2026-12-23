@@ -65,6 +65,9 @@ public class TenantUserController {
         if (losesOwner && users.countByTenantIdAndRoleAndEnabledTrue(u.getTenantId(), UserRole.OWNER) <= 1) {
             throw BizException.badRequest("企业至少需要保留一个启用的负责人账号");
         }
+        if (u.getRole() != req.role() || u.isEnabled() != req.enabled()) {
+            u.revokeTokens();
+        }
         u.setDisplayName(req.displayName().trim());
         u.setPhone(req.phone());
         u.setRole(req.role());
@@ -76,7 +79,12 @@ public class TenantUserController {
     @Transactional
     public ApiResponse<Void> resetPassword(@PathVariable Long id, @Valid @RequestBody UserDtos.ResetPasswordRequest req) {
         SecurityUtils.requireRole(UserRole.OWNER);
-        load(id).setPasswordHash(encoder.encode(req.password()));
+        AppUser u = load(id);
+        u.setPasswordHash(encoder.encode(req.password()));
+        // 重置密码即收回账号：旧登录失效，绑定的微信也要用新密码重新绑定
+        u.revokeTokens();
+        u.setWxOpenid(null);
+        u.setWxBoundAt(null);
         return ApiResponse.ok();
     }
 

@@ -76,7 +76,8 @@ const WL = (() => {
   }
   function money(v) { return v === null || v === undefined ? '—' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function ton(v) { return v === null || v === undefined ? '—' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 3, maximumFractionDigits: 3 }); }
-  function dt(v) { return v ? new Date(v).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' }).replace(/\//g, '-').replace(/:\d{2}$/, '') : ''; }
+  // yyyy-MM-dd HH:mm（北京时间），月、日补零：修改磅单时要原样填进时间输入框
+  function dt(v) { return v ? new Date(new Date(v).getTime() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : ''; }
   function formData(form) {
     const o = {};
     new FormData(form).forEach((v, k) => { o[k] = typeof v === 'string' ? v.trim() : v; });

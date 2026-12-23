@@ -447,6 +447,6 @@
         <button class="btn">修改密码</button>
       </form>`;
     main.querySelector('#f').onsubmit = async e => { e.preventDefault(); await api('PUT', '/api/tenants/me', formData(e.target)); toast('已保存'); };
-    main.querySelector('#pw').onsubmit = async e => { e.preventDefault(); await api('POST', '/api/auth/password', formData(e.target)); toast('密码已修改'); e.target.reset(); };
+    main.querySelector('#pw').onsubmit = async e => { e.preventDefault(); WL.saveLogin(await api('POST', '/api/auth/password', formData(e.target))); toast('密码已修改'); e.target.reset(); };
   };
 })();

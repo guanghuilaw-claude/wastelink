@@ -72,7 +72,7 @@ public final class ContractDtos {
                                String mySide, boolean awaitingMyConfirmation,
                                List<PriceTier> tiers, BigDecimal moistureThreshold,
                                BigDecimal moistureDeductionRate, BigDecimal moistureRejectThreshold,
-                               BigDecimal qualifiedPrice, List<FleetItem> vehicles, List<FleetItem> drivers,
+                               BigDecimal qualifiedPrice, int termsVersion, List<FleetItem> vehicles, List<FleetItem> drivers,
                                List<String> assignees, String remark, Instant createdAt, Instant updatedAt) {
     }
 

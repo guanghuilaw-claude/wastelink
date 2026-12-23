@@ -77,6 +77,8 @@ public class Contract extends BaseEntity {
     private Status status;
     private boolean sellerConfirmed;
     private boolean buyerConfirmed;
+    /** 条款版本：每次修改加 1，确认时核对 */
+    private int termsVersion;
     private String remark;
 
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)

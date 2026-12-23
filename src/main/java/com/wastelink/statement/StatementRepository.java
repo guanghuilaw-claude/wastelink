@@ -1,14 +1,21 @@
 package com.wastelink.statement;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.Optional;
 
 public interface StatementRepository extends JpaRepository<Statement, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM Statement s WHERE s.id = :id")
+    Optional<Statement> findForUpdate(Long id);
+
     /** 当前账号能看到的对账单：本企业是合同一方，且合同在账号的数据范围内 */
     @Query("""
             SELECT s FROM Statement s

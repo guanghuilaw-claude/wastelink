@@ -93,9 +93,12 @@ function confirm() {
       if (!res.confirm) return
       busy.value = true
       try {
-        c.value = await api('POST', `/api/contracts/${id}/confirm`)
+        c.value = await api('POST', `/api/contracts/${id}/confirm?termsVersion=${c.value.termsVersion}`)
         uni.showToast({ title: '已确认', icon: 'success' })
-      } catch (e) { /* 已提示 */ } finally { busy.value = false }
+      } catch (e) {
+        // 已提示；对方改过条款时重新加载，让用户看到新内容
+        await load().catch(() => {})
+      } finally { busy.value = false }
     },
   })
 }

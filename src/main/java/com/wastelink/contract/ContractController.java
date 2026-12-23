@@ -54,9 +54,10 @@ public class ContractController {
     }
 
     @PostMapping("/{id}/confirm")
-    public ApiResponse<ContractDtos.ContractView> confirm(@PathVariable Long id) {
+    public ApiResponse<ContractDtos.ContractView> confirm(@PathVariable Long id,
+                                                          @RequestParam(required = false) Integer termsVersion) {
         requireManager();
-        return ApiResponse.ok(service.confirm(id, SecurityUtils.tenantId()));
+        return ApiResponse.ok(service.confirm(id, SecurityUtils.tenantId(), termsVersion));
     }
 
     @PostMapping("/{id}/terminate")

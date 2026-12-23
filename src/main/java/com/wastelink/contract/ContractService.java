@@ -64,6 +64,12 @@ public class ContractService {
                 .orElseThrow(() -> BizException.notFound("合同"));
     }
 
+    /** 要改合同时用：先锁行再读，避免并发的修改、确认互相覆盖。 */
+    private Contract loadForUpdate(Long id, Long tenantId) {
+        return contracts.findForUpdate(id).filter(c -> c.isParty(tenantId) && access.scope().allows(c.getId()))
+                .orElseThrow(() -> BizException.notFound("合同"));
+    }
+
     @Transactional
     public ContractDtos.ContractView create(Long myTenantId, ContractDtos.CreateRequest req) {
         Tenant me = tenants.findById(myTenantId).orElseThrow();
@@ -96,7 +102,7 @@ public class ContractService {
 
     @Transactional
     public ContractDtos.ContractView update(Long id, Long myTenantId, ContractDtos.UpdateRequest req) {
-        Contract c = loadVisible(id, myTenantId);
+        Contract c = loadForUpdate(id, myTenantId);
         if (c.getStatus() != Contract.Status.PENDING) {
             throw BizException.badRequest("只有待确认的合同可以修改；生效中的合同如需调整请终止后重新签订");
         }
@@ -109,18 +115,22 @@ public class ContractService {
         c.applyRules(req.rules());
         c.setQualifiedPrice(scale2(req.qualifiedPrice()));
         c.markEditedBy(myTenantId);
+        c.setTermsVersion(c.getTermsVersion() + 1);
         return view(c, myTenantId);
     }
 
     @Transactional
-    public ContractDtos.ContractView confirm(Long id, Long myTenantId) {
-        Contract c = loadVisible(id, myTenantId);
+    public ContractDtos.ContractView confirm(Long id, Long myTenantId, Integer termsVersion) {
+        Contract c = loadForUpdate(id, myTenantId);
         if (c.getStatus() != Contract.Status.PENDING) {
             throw BizException.badRequest("合同当前状态为“" + c.getStatus().label() + "”，无需确认");
         }
         if (c.getQualifiedPrice() == null) {
             // 早先创建、尚未生效的合同：须先修改合同填上合格单价
             throw BizException.badRequest(ContractDtos.QUALIFIED_PRICE_REQUIRED);
+        }
+        if (termsVersion == null || termsVersion != c.getTermsVersion()) {
+            throw BizException.conflict("合同内容已有修改，请刷新核对后再确认");
         }
         if (myTenantId.equals(c.getSellerTenantId())) {
             c.setSellerConfirmed(true);
@@ -135,7 +145,7 @@ public class ContractService {
 
     @Transactional
     public ContractDtos.ContractView terminate(Long id, Long myTenantId) {
-        Contract c = loadVisible(id, myTenantId);
+        Contract c = loadForUpdate(id, myTenantId);
         if (c.getStatus() == Contract.Status.TERMINATED) {
             throw BizException.badRequest("合同已终止");
         }
@@ -146,7 +156,7 @@ public class ContractService {
     /** 设置本企业投入该合同的车辆和司机；对方企业的车辆司机不受影响。 */
     @Transactional
     public ContractDtos.ContractView setFleet(Long id, Long myTenantId, ContractDtos.FleetRequest req) {
-        Contract c = loadVisible(id, myTenantId);
+        Contract c = loadForUpdate(id, myTenantId);
         if (c.getStatus() == Contract.Status.TERMINATED) {
             throw BizException.badRequest("合同已终止");
         }
@@ -311,6 +321,6 @@ public class ContractService {
                 c.getType().label(), c.getWasteType(), c.getStartDate(), c.getEndDate(), c.getStatus(),
                 c.getStatus().label(), seller, buyer, me.equals(c.getSellerTenantId()) ? "SELLER" : "BUYER",
                 awaitingMe(c, me), r.tiers(), r.moistureThreshold(), r.moistureDeductionRate(),
-                r.moistureRejectThreshold(), c.getQualifiedPrice(), vs, ds, assigneeNames(c.getId(), me), c.getRemark(), c.getCreatedAt(), c.getUpdatedAt());
+                r.moistureRejectThreshold(), c.getQualifiedPrice(), c.getTermsVersion(), vs, ds, assigneeNames(c.getId(), me), c.getRemark(), c.getCreatedAt(), c.getUpdatedAt());
     }
 }

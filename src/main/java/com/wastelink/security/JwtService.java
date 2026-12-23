@@ -35,6 +35,7 @@ public class JwtService {
                 .subject(String.valueOf(u.userId()))
                 .claim("username", u.username())
                 .claim("role", u.role().name())
+                .claim("ver", u.tokenVersion())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(ttl)));
         if (u.tenantId() != null) {
@@ -68,12 +69,14 @@ public class JwtService {
             }
             Number tid = c.get("tid", Number.class);
             String ttype = c.get("ttype", String.class);
+            Number ver = c.get("ver", Number.class);
             return Optional.of(new CurrentUser(
                     Long.valueOf(c.getSubject()),
                     c.get("username", String.class),
                     tid == null ? null : tid.longValue(),
                     ttype == null ? null : TenantType.valueOf(ttype),
-                    UserRole.valueOf(c.get("role", String.class))));
+                    UserRole.valueOf(c.get("role", String.class)),
+                    ver == null ? 0 : ver.intValue()));
         } catch (JwtException | IllegalArgumentException e) {
             return Optional.empty();
         }

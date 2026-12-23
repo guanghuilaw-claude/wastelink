@@ -94,11 +94,11 @@ mvn verify      # 另跑端到端集成测试，需要本机 PostgreSQL 的 wast
 
 | 路径 | 用途 |
 | --- | --- |
-| `POST /api/auth/register`、`/login`；`GET /me`；`POST /password` | 注册、登录、当前账号、改密码 |
+| `POST /api/auth/register`、`/login`；`GET /me`；`POST /password` | 注册、登录、当前账号、改密码（返回新令牌，其他设备的登录失效） |
 | `POST /api/auth/wx-login`、`/wx-bind`、`/wx-unbind` | 小程序微信登录、绑定账号、解除绑定 |
 | `/api/users` | 企业内账号管理 |
 | `/api/tenants/me`、`/directory` | 本企业资料、企业名录（签合同选对方） |
-| `/api/contracts` | 合同：列表、新建、修改、`/confirm`、`/terminate`、`/fleet` |
+| `/api/contracts` | 合同：列表、新建、修改、`/confirm?termsVersion=`（须带上看到的条款版本）、`/terminate`、`/fleet` |
 | `/api/fleet/vehicles`、`/drivers` | 车辆、司机 |
 | `/api/tickets` | 地磅单；`/import` CSV 导入；`/{id}/source-contract` 关联收购合同 |
 | `/api/quality-reports` | 检测报告：上传、`/mp` 小程序拍照上传、`/review` 确认或退回、`/tickets` 关联磅单、`/file` 下载 |

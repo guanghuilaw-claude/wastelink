@@ -157,17 +157,20 @@ public class AuthService {
     }
 
     @Transactional
-    public void changePassword(Long userId, UserDtos.ChangePasswordRequest req) {
+    public UserDtos.LoginResponse changePassword(Long userId, UserDtos.ChangePasswordRequest req) {
         AppUser u = users.findById(userId).orElseThrow(() -> BizException.notFound("账号"));
         if (!encoder.matches(req.oldPassword(), u.getPasswordHash())) {
             throw BizException.badRequest("原密码不正确");
         }
         u.setPasswordHash(encoder.encode(req.newPassword()));
+        // 其他设备上的登录失效；本次操作的设备换发新令牌
+        u.revokeTokens();
+        return token(u, activeTenant(u));
     }
 
     private UserDtos.LoginResponse token(AppUser u, Tenant t) {
         var cu = new CurrentUser(u.getId(), u.getUsername(), t == null ? null : t.getId(),
-                t == null ? null : t.getType(), u.getRole());
+                t == null ? null : t.getType(), u.getRole(), u.getTokenVersion());
         return new UserDtos.LoginResponse(jwt.issue(cu), jwt.ttlSeconds(), info(u, t));
     }
 

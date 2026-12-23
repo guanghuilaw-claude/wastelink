@@ -16,6 +16,9 @@
 - 多租户隔离在服务层做：每个查询都要以当前企业 `SecurityUtils.tenantId()` 过滤；跨企业数据（合同、地磅单、报告、结算）以“本企业是合同一方”为可见条件，不可见时返回“不存在”（404），不要返回 403 暴露存在性。
 - 金额用 `BigDecimal`：单价、金额 2 位，重量（吨）3 位，`HALF_UP`。
 - 表结构只通过新增 Flyway 脚本修改（`V2__xxx.sql` …），不要改已发布的脚本。`ddl-auto` 为 `validate`。
+- 改合同用 `ContractRepository.findForUpdate` 锁行后再改；改条款要给 `termsVersion` 加 1，确认接口靠它核对对方看到的版本。
+- 改账号的角色、启用状态或密码时调用 `AppUser.revokeTokens()`，让旧登录失效。
+- 焚烧厂确认过的检测报告，只有焚烧厂能换成另一份已确认的。
 - 实体之间不用 JPA 关联（除合同档位、结算明细这类聚合内部），跨模块用 ID 引用。
 - 网页端为原生 JS，无构建步骤；拼 HTML 时所有动态值必须经过 `WL.esc()`。
 - 小程序在 `miniapp/`（uni-app + Vue 3）：`npm run build:mp-weixin` 出微信小程序，`npm run build:h5` 出手机网页（可用浏览器测试）。和网页端调同一套接口；视觉规范同 `docs/前端视觉规范.md`。小程序 `wx.uploadFile` 只能传文本字段，所以上传接口另开 `/mp` 变体。

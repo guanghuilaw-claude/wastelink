@@ -51,8 +51,7 @@ public class AuthController {
     }
 
     @PostMapping("/password")
-    public ApiResponse<Void> changePassword(@Valid @RequestBody UserDtos.ChangePasswordRequest req) {
-        auth.changePassword(SecurityUtils.current().userId(), req);
-        return ApiResponse.ok();
+    public ApiResponse<UserDtos.LoginResponse> changePassword(@Valid @RequestBody UserDtos.ChangePasswordRequest req) {
+        return ApiResponse.ok(auth.changePassword(SecurityUtils.current().userId(), req));
     }
 }
