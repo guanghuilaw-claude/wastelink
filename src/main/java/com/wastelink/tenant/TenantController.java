@@ -52,7 +52,7 @@ public class TenantController {
                                                                  @RequestParam(required = false) String keyword) {
         SecurityUtils.tenantId();
         String kw = StringUtils.hasText(keyword) ? keyword.trim() : null;
-        return ApiResponse.ok(repo.directory(type, kw, PageRequest.of(0, 50)).stream()
+        return ApiResponse.ok(repo.directory(type, kw, PageRequest.of(0, 500)).stream()
                 .map(TenantDtos.DirectoryEntry::of).toList());
     }
 

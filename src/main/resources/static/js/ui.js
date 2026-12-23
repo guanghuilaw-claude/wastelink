@@ -99,4 +99,18 @@
   WL.bindSegmented = function (root, id, onChange) {
     root.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => onChange(b.dataset.v));
   };
+
+  /** 翻页条。page 是分页接口返回的 {total, page, size}；只有一页时不显示。 */
+  WL.pager = function (page) {
+    const pages = Math.max(1, Math.ceil(page.total / page.size));
+    if (pages === 1 && page.page === 0) return '';
+    const prev = Math.min(page.page - 1, pages - 1);
+    return `<nav class="pager" aria-label="翻页">
+      <button type="button" class="btn sm ghost" data-page="${prev}" ${page.page <= 0 ? 'disabled' : ''}>上一页</button>
+      <span>第 ${page.page + 1} / ${pages} 页 · 共 ${page.total} 条</span>
+      <button type="button" class="btn sm ghost" data-page="${page.page + 1}" ${page.page + 1 >= pages ? 'disabled' : ''}>下一页</button></nav>`;
+  };
+  WL.bindPager = function (root, onPage) {
+    root.querySelectorAll('.pager [data-page]').forEach(b => b.onclick = () => onPage(+b.dataset.page));
+  };
 })();

@@ -3,6 +3,7 @@ package com.wastelink.user;
 import com.wastelink.common.ApiResponse;
 import com.wastelink.common.BizException;
 import com.wastelink.common.UserRole;
+import com.wastelink.security.LoginThrottle;
 import com.wastelink.security.SecurityUtils;
 import jakarta.validation.Valid;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,7 +25,10 @@ public class TenantUserController {
     private final AppUserRepository users;
     private final PasswordEncoder encoder;
 
-    public TenantUserController(AppUserRepository users, PasswordEncoder encoder) {
+    private final LoginThrottle throttle;
+
+    public TenantUserController(AppUserRepository users, PasswordEncoder encoder, LoginThrottle throttle) {
+        this.throttle = throttle;
         this.users = users;
         this.encoder = encoder;
     }
@@ -85,6 +89,7 @@ public class TenantUserController {
         u.revokeTokens();
         u.setWxOpenid(null);
         u.setWxBoundAt(null);
+        throttle.unlock(u.getUsername());
         return ApiResponse.ok();
     }
 

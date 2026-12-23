@@ -2,7 +2,6 @@ package com.wastelink.weighbridge;
 
 import com.wastelink.access.ContractAccess;
 import com.wastelink.common.BizException;
-import com.wastelink.common.PageResult;
 import com.wastelink.contract.Contract;
 import com.wastelink.contract.ContractRepository;
 import com.wastelink.fleet.Driver;
@@ -81,6 +80,11 @@ public class TicketService {
             t.setQualityReportId(null);
         }
         fill(t, req, loadSupplyContractAsBuyer(req.contractId(), myTenantId));
+        // 过磅日期改到收购合同有效期之外时，原关联不再成立
+        if (t.getSourceContractId() != null && !contracts.findById(t.getSourceContractId()).orElseThrow()
+                .coversDate(req.weighedAt().toLocalDate())) {
+            t.setSourceContractId(null);
+        }
         return view(t);
     }
 
@@ -114,13 +118,18 @@ public class TicketService {
             if (src.getStatus() != Contract.Status.ACTIVE) {
                 throw BizException.badRequest("收购合同未生效");
             }
+            var day = t.getWeighedAt().atZone(ZONE).toLocalDate();
+            if (!src.coversDate(day)) {
+                throw BizException.badRequest("过磅日期 " + day + " 不在该收购合同有效期（"
+                        + src.getStartDate() + " 至 " + src.getEndDate() + "）内");
+            }
         }
         t.setSourceContractId(sourceContractId);
         return view(t);
     }
 
     @Transactional(readOnly = true)
-    public PageResult<TicketDtos.TicketView> search(Long myTenantId, Long contractId, Instant from, Instant to,
+    public TicketDtos.TicketPage search(Long myTenantId, Long contractId, Instant from, Instant to,
                                                     String plate, Boolean hasReport, int page, int size) {
         var scope = access.scope();
         Page<WeighbridgeTicket> p = tickets.searchVisible(myTenantId, scope.all(), scope.idsForQuery(), contractId, from, to, plate, hasReport,
@@ -132,7 +141,12 @@ public class TicketService {
                 .collect(Collectors.toSet());
         Map<Long, QualityReport> rs = reports.findAllById(rids).stream()
                 .collect(Collectors.toMap(QualityReport::getId, Function.identity()));
-        return PageResult.of(p, t -> view(t, nos.get(t.getContractId()), rs.get(t.getQualityReportId())));
+        // 合计按全部查询结果算，不能只加当前这一页
+        BigDecimal netWeight = tickets.sumVisible(myTenantId, scope.all(), scope.idsForQuery(), contractId, from, to,
+                plate, hasReport);
+        return new TicketDtos.TicketPage(p.getContent().stream()
+                .map(t -> view(t, nos.get(t.getContractId()), rs.get(t.getQualityReportId()))).toList(),
+                p.getTotalElements(), p.getNumber(), p.getSize(), netWeight);
     }
 
     Contract loadSupplyContractAsBuyer(Long contractId, Long myTenantId) {

@@ -7,6 +7,8 @@ spring:
     clean-disabled: false
 
 wastelink:
+  jwt:
+    secret: test-only-jwt-secret-0123456789abcdef
   admin:
     username: admin
     password: admin-test-pass

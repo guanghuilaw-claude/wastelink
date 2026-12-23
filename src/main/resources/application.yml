@@ -1,5 +1,7 @@
 server:
   port: ${SERVER_PORT:8080}
+  # 经 nginx 等反向代理时用代理传来的客户端地址（只信任内网代理），登录次数限制按它计数
+  forward-headers-strategy: ${FORWARD_HEADERS:native}
   servlet:
     encoding:
       charset: UTF-8
@@ -38,8 +40,8 @@ management:
 
 wastelink:
   jwt:
-    # 生产环境务必通过环境变量 JWT_SECRET 设置（至少 32 个字符）
-    secret: ${JWT_SECRET:dev-only-secret-change-me-0123456789abcdef}
+    # 必须通过环境变量 JWT_SECRET 设置（至少 32 个字符），不设则启动失败
+    secret: ${JWT_SECRET:}
     ttl-hours: ${JWT_TTL_HOURS:12}
   admin:
     # 首次启动时若没有平台管理员，则用以下账号创建
@@ -53,7 +55,7 @@ wastelink:
   ai:
     # 加密保存模型 API 密钥用的主密钥。生产环境务必通过环境变量 AI_KEY_SECRET 设置，设好后不要再改，
     # 改了以前填的模型密钥就解不开，需要在平台管理里重新填写。
-    key-secret: ${AI_KEY_SECRET:${JWT_SECRET:dev-only-secret-change-me-0123456789abcdef}}
+    key-secret: ${AI_KEY_SECRET:${JWT_SECRET:}}
   wechat:
     # 微信小程序 AppID 和 AppSecret（小程序后台 → 开发管理 → 开发设置）
     appid: ${WX_APPID:}

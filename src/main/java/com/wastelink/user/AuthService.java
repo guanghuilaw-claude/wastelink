@@ -4,6 +4,7 @@ import com.wastelink.common.BizException;
 import com.wastelink.common.UserRole;
 import com.wastelink.security.CurrentUser;
 import com.wastelink.security.JwtService;
+import com.wastelink.security.LoginThrottle;
 import com.wastelink.tenant.Tenant;
 import com.wastelink.tenant.TenantRepository;
 import com.wastelink.wechat.WechatClient;
@@ -22,8 +23,11 @@ public class AuthService {
     private final JwtService jwt;
     private final WechatClient wechat;
 
+    private final LoginThrottle throttle;
+
     public AuthService(AppUserRepository users, TenantRepository tenants, PasswordEncoder encoder, JwtService jwt,
-                       WechatClient wechat) {
+                       WechatClient wechat, LoginThrottle throttle) {
+        this.throttle = throttle;
         this.wechat = wechat;
         this.users = users;
         this.tenants = tenants;
@@ -73,8 +77,8 @@ public class AuthService {
     }
 
     @Transactional
-    public UserDtos.LoginResponse login(UserDtos.LoginRequest req) {
-        AppUser u = checkPassword(req.username(), req.password());
+    public UserDtos.LoginResponse login(UserDtos.LoginRequest req, String ip) {
+        AppUser u = checkPassword(req.username(), req.password(), ip);
         Tenant t = activeTenant(u);
         u.setLastLoginAt(Instant.now());
         return token(u, t);
@@ -96,10 +100,10 @@ public class AuthService {
 
     /** 用账号密码把当前微信绑定到账号；该账号原来绑定的微信会被替换。 */
     @Transactional
-    public UserDtos.LoginResponse wxBind(UserDtos.WxBindRequest req) {
+    public UserDtos.LoginResponse wxBind(UserDtos.WxBindRequest req, String ip) {
         String openid = jwt.parseBindTicket(req.bindTicket())
                 .orElseThrow(() -> BizException.badRequest("绑定已过期，请重新进入小程序"));
-        AppUser u = checkPassword(req.username(), req.password());
+        AppUser u = checkPassword(req.username(), req.password(), ip);
         if (u.getTenantId() == null) {
             throw BizException.badRequest("平台管理员请使用网页端登录");
         }
@@ -120,10 +124,13 @@ public class AuthService {
         u.setWxBoundAt(null);
     }
 
-    private AppUser checkPassword(String username, String password) {
-        AppUser u = users.findByUsername(username.trim())
+    private AppUser checkPassword(String username, String password, String ip) {
+        String name = username.trim();
+        throttle.attempt(name, ip);
+        AppUser u = users.findByUsername(name)
                 .filter(x -> encoder.matches(password, x.getPasswordHash()))
                 .orElseThrow(() -> new BadCredentialsException("用户名或密码错误"));
+        throttle.succeeded(name, ip);
         if (!u.isEnabled()) {
             throw new BadCredentialsException("账号已停用，请联系企业负责人");
         }

@@ -40,6 +40,7 @@ main { padding: 32px 32px 48px; min-width: 0; max-width: 1360px; }
 .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
 .filters input, .filters select { width: auto; min-width: 140px; }
 .hint { color: var(--label-2); font-size: 12px; margin: -6px 0 14px; }
+.pager { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 16px; color: var(--label-2); font-size: 12px; }
 
 /* 分段控件：替代状态下拉框 */
 .segmented { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill); }

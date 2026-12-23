@@ -22,8 +22,10 @@ public class JwtService {
     private final Duration ttl;
 
     public JwtService(JwtProperties props) {
-        if (props.secret() == null || props.secret().length() < 32) {
-            throw new IllegalStateException("wastelink.jwt.secret 至少需要 32 个字符");
+        String secret = props.secret();
+        // 没有默认值：用写在代码里的密钥签发令牌，看过代码的人就能冒充任何账号
+        if (secret == null || secret.length() < 32 || secret.startsWith("dev-only-secret")) {
+            throw new IllegalStateException("请设置环境变量 JWT_SECRET：至少 32 个随机字符，可用 openssl rand -hex 32 生成");
         }
         this.key = Keys.hmacShaKeyFor(props.secret().getBytes(StandardCharsets.UTF_8));
         this.ttl = Duration.ofHours(props.ttlHours());

@@ -58,8 +58,7 @@
   }
 
   async function ticketsWithoutReport(contractId) {
-    const p = await api('GET', `/api/tickets?contractId=${contractId}&hasReport=false&size=200&from=${today(-90)}&to=${today()}`);
-    return p.items;
+    return WL.apiAll(`/api/tickets?contractId=${contractId}&hasReport=false&size=200&from=${today(-90)}&to=${today()}`);
   }
 
   function ticketChecks(tickets) {
@@ -108,7 +107,7 @@
   P.settlements = async (main, r) => {
     if (r.id) return settlementDetail(main, r.id);
     const status = r.query.get('status') || '';
-    const page = await api('GET', '/api/settlements?' + new URLSearchParams({ status, size: 100 }));
+    const page = await api('GET', '/api/settlements?' + new URLSearchParams({ status, size: 100, page: r.query.get('p') || 0 }));
     main.innerHTML = `
       <div class="page-head"><h2>结算</h2>${App.isManager ? '<button class="btn" id="gen">生成结算单</button>' : ''}</div>
       <div class="filters">${WL.segmented('st', [['', '全部'], ['PENDING', '待确认'], ['CONFIRMED', '已确认'], ['CANCELLED', '已作废']], status)}</div>
@@ -118,9 +117,11 @@
           <td>${esc(s.settlementNo)}</td><td class="wrap">${esc(s.contractName)}</td><td class="wrap">${esc(s.sellerName)} → ${esc(s.buyerName)}</td>
           <td>${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${ton(s.totalNetWeight)}</td><td class="num">${money(s.totalAmount)}</td>
           <td>${App.statusTag(s.status, s.statusLabel)} ${s.negotiationCount ? `<span class="tag warn">${s.negotiationCount} 条待定价</span>` : ''} ${s.awaitingMyConfirmation ? '<span class="tag warn">待我确认</span>' : ''} ${s.changeRequest ? `<span class="tag warn">${s.changeRequest.byMe ? '已申请修改' : '对方申请修改'}</span>` : ''}</td></tr>`).join('')}
-        </tbody></table></div>` : '<div class="card empty">还没有结算单</div>'}`;
+        </tbody></table></div>` : '<div class="card empty">还没有结算单</div>'}
+      ${WL.pager(page)}`;
     WL.bindSegmented(main, 'st', v => App.go('#/settlements?status=' + v));
     bindRowLinks(main);
+    App.bindPager(main, r);
     const gen = main.querySelector('#gen');
     if (gen) gen.onclick = async () => {
       const cs = (await App.contractOptions()).filter(c => c.status !== 'PENDING');
@@ -221,7 +222,7 @@
   P.statements = async (main, r) => {
     if (r.id) return statementDetail(main, r.id);
     const status = r.query.get('status') || '';
-    const page = await api('GET', '/api/statements?' + new URLSearchParams({ status, size: 100 }));
+    const page = await api('GET', '/api/statements?' + new URLSearchParams({ status, size: 100, page: r.query.get('p') || 0 }));
     main.innerHTML = `
       <div class="page-head"><h2>对账单</h2>${App.isManager ? '<button class="btn" id="gen">生成对账单</button>' : ''}</div>
       <p class="hint">按合同和期间汇总过磅与结算结果，发给合同对方在线确认；对方确认后锁定，可导出 PDF。</p>
@@ -232,9 +233,11 @@
           <td>${esc(s.statementNo)}</td><td class="wrap">${esc(s.contractName)}</td><td class="wrap">${esc(s.sellerName)} → ${esc(s.buyerName)}</td>
           <td class="nowrap">${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${s.ticketCount}</td><td class="num">${ton(s.totalNetWeight)}</td><td class="num">${money(s.settledAmount)}</td>
           <td>${App.statusTag(s.status, s.statusLabel)} ${s.awaitingMyConfirmation ? '<span class="tag warn">待我确认</span>' : ''} ${s.unsettledCount ? `<span class="tag">${s.unsettledCount} 车未结算</span>` : ''}</td></tr>`).join('')}
-        </tbody></table></div>` : '<div class="card empty">还没有对账单</div>'}`;
+        </tbody></table></div>` : '<div class="card empty">还没有对账单</div>'}
+      ${WL.pager(page)}`;
     WL.bindSegmented(main, 'st', v => App.go('#/statements?status=' + v));
     bindRowLinks(main);
+    App.bindPager(main, r);
     const gen = main.querySelector('#gen');
     if (gen) gen.onclick = async () => {
       const cs = (await App.contractOptions()).filter(c => c.status !== 'PENDING');

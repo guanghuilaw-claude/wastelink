@@ -6,7 +6,7 @@
 
 ## 运行与测试
 
-- 启动：`ADMIN_PASSWORD=... mvn spring-boot:run`（需要本机 PostgreSQL，库 `wastelink`）。
+- 启动：`JWT_SECRET=... ADMIN_PASSWORD=... mvn spring-boot:run`（`JWT_SECRET` 至少 32 位，没有默认值；同一台机器上固定用一个，换了要重新登录、AI 模型密钥要重填）（需要本机 PostgreSQL，库 `wastelink`）。
 - 单元测试：`mvn test`；含集成测试：`mvn verify`（库 `wastelink_test`，每次会被清空）。
 - 改了计价规则必须同步改 `PricingEngineTest`；改了业务流程要同步改 `BusinessFlowIT`。
 
@@ -22,6 +22,7 @@
 - 一方确认另一方能改的内容时（合同、结算单、检测报告），确认接口要带看到的版本号；改内容时版本号加 1。
 - 实体之间不用 JPA 关联（除合同档位、结算明细这类聚合内部），跨模块用 ID 引用。
 - 网页端为原生 JS，无构建步骤；拼 HTML 时所有动态值必须经过 `WL.esc()`。
+- 分页接口：列表页用 `WL.pager` 翻页；下拉选项、待办清单用 `apiAll` 取全部；合计数由后端按全部结果算，不在页面上累加当前页。
 - 小程序在 `miniapp/`（uni-app + Vue 3）：`npm run build:mp-weixin` 出微信小程序，`npm run build:h5` 出手机网页（可用浏览器测试）。和网页端调同一套接口；视觉规范同 `docs/前端视觉规范.md`。小程序 `wx.uploadFile` 只能传文本字段，所以上传接口另开 `/mp` 变体。
 - 时间：数据库存 UTC（timestamptz），业务日期按北京时间（`TicketService.ZONE`）。
 

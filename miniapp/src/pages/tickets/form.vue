@@ -49,7 +49,7 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { api } from '../../utils/api'
+import { apiAll, api } from '../../utils/api'
 import { ton, today, nowTime, dt } from '../../utils/format'
 
 const id = ref('')
@@ -81,9 +81,9 @@ onLoad(async q => {
     date.value = w.slice(0, 10)
     time.value = w.slice(11, 16)
   }
-  const res = await api('GET', '/api/contracts?status=ACTIVE&type=SUPPLY&size=100')
-  contracts.value = res.items
-  if (!id.value && res.items.length === 1) form.contractId = res.items[0].id
+  const list = await apiAll('/api/contracts?status=ACTIVE&type=SUPPLY&size=100')
+  contracts.value = list
+  if (!id.value && list.length === 1) form.contractId = list[0].id
 })
 
 function check() {

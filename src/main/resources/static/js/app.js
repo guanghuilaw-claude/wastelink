@@ -88,9 +88,16 @@ const App = (() => {
 
   /** 加载当前企业可用的合同，供下拉选择 */
   async function contractOptions(filter = {}) {
-    const qs = new URLSearchParams({ size: 100, ...filter });
-    const page = await WL.api('GET', '/api/contracts?' + qs);
-    return page.items;
+    return WL.apiAll('/api/contracts?' + new URLSearchParams({ size: 100, ...filter }));
+  }
+
+  /** 绑定列表页的翻页条：页码记在地址的 p 参数里，其他筛选条件保留 */
+  function bindPager(main, r) {
+    WL.bindPager(main, n => {
+      const q = new URLSearchParams(r.query);
+      q.set('p', n);
+      go('#/' + r.page + '?' + q);
+    });
   }
 
   function options(items, valueKey, labelFn, selected) {
@@ -101,5 +108,5 @@ const App = (() => {
   window.addEventListener('DOMContentLoaded', () => { if (acc) { renderShell(); route(); } });
 
   return { acc, T, isCarrier, isPlant, isManager, isOwner, pages, go, route, modal, confirmDo, statusTag, resultTag,
-           tierEditor: WL.tierEditor, contractOptions, options };
+           tierEditor: WL.tierEditor, contractOptions, options, bindPager };
 })();

@@ -84,7 +84,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { onShow, onPullDownRefresh, onPageScroll } from '@dcloudio/uni-app'
-import { api } from '../../utils/api'
+import { apiAll, api } from '../../utils/api'
 import { account, roles, token } from '../../utils/session'
 import { money, ton, today, monthStart } from '../../utils/format'
 import { largeTitle, todayLabel } from '../../utils/title'
@@ -104,12 +104,12 @@ async function load() {
   r.value = roles()
   const [ov, cs, ss] = await Promise.all([
     api('GET', `/api/stats/overview?from=${monthStart()}&to=${today()}`),
-    api('GET', '/api/contracts?status=PENDING&size=50'),
-    api('GET', '/api/settlements?status=PENDING&size=50'),
+    apiAll('/api/contracts?status=PENDING&size=100'),
+    apiAll('/api/settlements?status=PENDING&size=100'),
   ])
   o.value = ov
-  todoC.value = cs.items.filter(c => c.awaitingMyConfirmation)
-  todoS.value = ss.items.filter(s => s.awaitingMyConfirmation)
+  todoC.value = cs.filter(c => c.awaitingMyConfirmation)
+  todoS.value = ss.filter(s => s.awaitingMyConfirmation)
   loaded.value = true
   const n = todoC.value.length + todoS.value.length
   if (n) uni.setTabBarBadge({ index: 0, text: String(n) })

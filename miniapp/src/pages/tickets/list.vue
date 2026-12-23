@@ -56,7 +56,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { onShow, onPullDownRefresh, onReachBottom, onPageScroll } from '@dcloudio/uni-app'
-import { api, qs } from '../../utils/api'
+import { apiAll, api, qs } from '../../utils/api'
 import { roles } from '../../utils/session'
 import { ton, dt, today, monthStart } from '../../utils/format'
 import { largeTitle, todayLabel } from '../../utils/title'
@@ -106,8 +106,7 @@ function quality(t) {
 }
 
 async function loadContracts() {
-  const res = await api('GET', '/api/contracts?size=100')
-  contracts.value = res.items
+  contracts.value = await apiAll('/api/contracts?size=100')
 }
 
 async function load(reset) {

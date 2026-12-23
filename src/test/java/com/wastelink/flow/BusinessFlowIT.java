@@ -1027,6 +1027,79 @@ class BusinessFlowIT {
         assertThat(ok(confirmSettlement(sid), plant, null).get("status").asText()).isEqualTo("CONFIRMED");
     }
 
+    @Test
+    @Order(23)
+    void CSV引号字段与超限数值按行报错() throws Exception {
+        long sc = newContract(plantId);
+        ok(confirmContract(sc), plant, null);
+        String head = "磅单号,车牌号,司机,毛重,皮重,过磅时间,备注\n";
+        String bad = head + "CQ-1,浙A00001,张师傅,30,10,2026-03-01 08:00,\n"
+                + "CQ-2," + "浙".repeat(21) + ",张师傅,30,10,2026-03-01 08:00,\n"
+                + "CQ-3,浙A00001,张师傅,30,-1,2026-03-01 08:00,\n"
+                + "CQ-4,浙A00001,张师傅,9999999,10,2026-03-01 08:00,\n";
+        JsonNode r = ok(multipart("/api/tickets/import").file(csv(bad)).param("contractId", "" + sc), plant, null);
+        assertThat(r.get("imported").asInt()).isZero();
+        assertThat(r.get("errors")).extracting(e -> e.get("line").asInt() + " " + e.get("message").asText())
+                .containsExactly("3 车牌号最多 20 个字", "4 皮重不能为负", "5 毛重数值过大");
+
+        String good = head + "CQ-1,浙A00001,张师傅,30,10,2026-03-01 08:00,\"夜班,含\"\"杂物\"\"\"\n,,,,,,\n";
+        r = ok(multipart("/api/tickets/import").file(csv(good)).param("contractId", "" + sc), plant, null);
+        assertThat(r.get("imported").asInt()).isEqualTo(1);
+        assertThat(ok(get("/api/tickets").param("contractId", "" + sc), plant, null).at("/items/0/remark").asText())
+                .isEqualTo("夜班,含\"杂物\"");
+    }
+
+    @Test
+    @Order(24)
+    void 收购合同有效期之外的磅单不能关联_合计按全部结果算() throws Exception {
+        long sc = newContract(plantId);
+        ok(confirmContract(sc), plant, null);
+        long pc = ok(post("/api/contracts"), chain, Map.of("counterpartyTenantId", supplierId, "name", "短期收购",
+                "wasteType", "造纸污泥", "qualifiedPrice", 20, "startDate", "2026-03-01", "endDate", "2026-03-31"))
+                .get("id").asLong();
+        ok(confirmContract(pc), supplier, null);
+        long in = newTicket(sc, "VP-1", "2026-03-10");
+        long out = newTicket(sc, "VP-2", "2026-04-10");
+
+        JsonNode denied = call(put("/api/tickets/" + out + "/source-contract"), chain,
+                Map.of("sourceContractId", pc), 400);
+        assertThat(denied.get("message").asText()).contains("不在该收购合同有效期");
+        ok(put("/api/tickets/" + in + "/source-contract"), chain, Map.of("sourceContractId", pc));
+        // 焚烧厂把过磅日期改到收购合同期外，关联随之解除
+        JsonNode moved = ok(put("/api/tickets/" + in), plant, Map.of("ticketNo", "VP-1", "contractId", sc,
+                "plateNo", "浙A00001", "grossWeight", 30, "tareWeight", 10, "weighedAt", "2026-04-11T08:00:00"));
+        assertThat(moved.get("sourceContractId").isNull()).isTrue();
+
+        JsonNode page = ok(get("/api/tickets").param("contractId", "" + sc).param("size", "1"), plant, null);
+        assertThat(page.get("items").size()).isEqualTo(1);
+        assertThat(page.get("total").asInt()).isEqualTo(2);
+        assertThat(page.get("netWeight").decimalValue()).isEqualByComparingTo("40");
+        JsonNode none = ok(get("/api/tickets").param("contractId", "" + sc).param("plateNo", "没有这个车"), plant, null);
+        assertThat(none.get("netWeight").decimalValue()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @Order(25)
+    void 密码连续输错后锁定_负责人重置密码后解除() throws Exception {
+        long id = ok(post("/api/users"), chain, Map.of("username", "locked1", "password", "password123",
+                "displayName", "x", "role", "OPERATOR")).get("id").asLong();
+        Map<String, String> wrong = Map.of("username", "locked1", "password", "wrong-pass");
+        for (int i = 0; i < 5; i++) {
+            call(post("/api/auth/login"), null, wrong, 401);
+        }
+        // 锁定后即使密码正确也要等；小程序绑定用同一套计数
+        JsonNode blocked = call(post("/api/auth/login"), null,
+                Map.of("username", "locked1", "password", "password123"), 429);
+        assertThat(blocked.get("message").asText()).contains("分钟后再试");
+        call(post("/api/auth/wx-bind"), null, Map.of("bindTicket", bindTicketFor("locked-phone"),
+                "username", "locked1", "password", "password123"), 429);
+        // 别人不受影响
+        tokenOf("chain1", "password123");
+
+        ok(post("/api/users/" + id + "/reset-password"), chain, Map.of("password", "password456"));
+        tokenOf("locked1", "password456");
+    }
+
     String bindTicketFor(String code) throws Exception {
         return ok(post("/api/auth/wx-login"), null, Map.of("code", code)).get("bindTicket").asText();
     }

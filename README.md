@@ -43,7 +43,7 @@ sudo -u postgres psql -c "CREATE USER wastelink WITH PASSWORD 'wastelink';" \
                       -c "CREATE DATABASE wastelink OWNER wastelink;"
 
 # 2. 启动（首次启动会自动建表，并用 ADMIN_PASSWORD 创建平台管理员 admin）
-ADMIN_PASSWORD='至少8位的密码' mvn spring-boot:run
+JWT_SECRET=$(openssl rand -hex 32) ADMIN_PASSWORD='至少8位的密码' mvn spring-boot:run
 
 # 3. 打开 http://localhost:8080
 ```
@@ -65,7 +65,8 @@ docker compose up -d --build
 | --- | --- | --- |
 | `DB_URL` | 数据库连接 | `jdbc:postgresql://localhost:5432/wastelink` |
 | `DB_USERNAME` / `DB_PASSWORD` | 数据库账号 | `wastelink` / `wastelink` |
-| `JWT_SECRET` | 登录令牌签名密钥，**生产环境必须设置**，至少 32 位 | 开发用默认值 |
+| `JWT_SECRET` | 登录令牌签名密钥，**必须设置**，至少 32 位随机字符；换了它所有人要重新登录 | 无，不设则启动失败 |
+| `FORWARD_HEADERS` | 反向代理传来的客户端地址：`native` 信任内网代理的 `X-Forwarded-For`（nginx 要设置这个头），`none` 不信任 | `native` |
 | `JWT_TTL_HOURS` | 登录有效期（小时） | 12 |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 首次启动时创建的平台管理员 | `admin` / 空（不创建） |
 | `REPORT_DIR` | 检测报告文件目录 | `./data/reports` |

@@ -37,7 +37,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { onLoad, onShow, onPullDownRefresh } from '@dcloudio/uni-app'
-import { api } from '../../utils/api'
+import { apiAll, api } from '../../utils/api'
 import { API_BASE } from '../../utils/config'
 import { roles, token } from '../../utils/session'
 import { STATUS_TONE as tone } from '../../utils/format'
@@ -54,8 +54,7 @@ let wanted = null
 
 async function load() {
   if (!contracts.value.length) {
-    const res = await api('GET', '/api/contracts?type=SUPPLY&size=100')
-    contracts.value = res.items
+    contracts.value = await apiAll('/api/contracts?type=SUPPLY&size=100')
     const keep = contracts.value.find(c => String(c.id) === String(wanted)) || contracts.value[0]
     contractId.value = keep ? keep.id : null
   }

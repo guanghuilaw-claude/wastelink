@@ -2,7 +2,6 @@ package com.wastelink.weighbridge;
 
 import com.wastelink.common.ApiResponse;
 import com.wastelink.common.BizException;
-import com.wastelink.common.PageResult;
 import com.wastelink.common.TenantType;
 import com.wastelink.security.SecurityUtils;
 import jakarta.validation.Valid;
@@ -37,7 +36,7 @@ public class TicketController {
 
     /** 查询地磅单；日期为北京时间，含起止两天。 */
     @GetMapping
-    public ApiResponse<PageResult<TicketDtos.TicketView>> list(
+    public ApiResponse<TicketDtos.TicketPage> list(
             @RequestParam(required = false) Long contractId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,

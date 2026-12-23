@@ -59,7 +59,7 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { api, upload } from '../../utils/api'
+import { apiAll, api, upload } from '../../utils/api'
 import { roles } from '../../utils/session'
 import { today, shortDt, ton } from '../../utils/format'
 
@@ -75,9 +75,9 @@ const contractNames = computed(() => contracts.value.map(c => c.name))
 const contractIndex = computed(() => contracts.value.findIndex(c => c.id === form.contractId))
 
 onLoad(async q => {
-  const res = await api('GET', '/api/contracts?status=ACTIVE&type=SUPPLY&size=100')
-  contracts.value = res.items
-  const keep = res.items.find(c => String(c.id) === String(q.contractId)) || (res.items.length === 1 ? res.items[0] : null)
+  const list = await apiAll('/api/contracts?status=ACTIVE&type=SUPPLY&size=100')
+  contracts.value = list
+  const keep = list.find(c => String(c.id) === String(q.contractId)) || (list.length === 1 ? list[0] : null)
   if (keep) setContract(keep.id)
 })
 
@@ -86,8 +86,7 @@ function onContract(e) { setContract(contracts.value[Number(e.detail.value)].id)
 async function setContract(id) {
   form.contractId = id
   picked.value = []
-  const res = await api('GET', `/api/tickets?contractId=${id}&hasReport=false&size=100`)
-  tickets.value = res.items
+  tickets.value = await apiAll(`/api/tickets?contractId=${id}&hasReport=false&size=100`)
 }
 
 function toggle(id) {

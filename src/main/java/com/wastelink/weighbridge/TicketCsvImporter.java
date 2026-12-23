@@ -2,13 +2,12 @@ package com.wastelink.weighbridge;
 
 import com.wastelink.common.BizException;
 import com.wastelink.contract.Contract;
+import jakarta.validation.Validator;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.StringReader;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -41,49 +40,50 @@ public class TicketCsvImporter {
 
     private final TicketService service;
     private final WeighbridgeTicketRepository tickets;
+    private final Validator validator;
 
-    public TicketCsvImporter(TicketService service, WeighbridgeTicketRepository tickets) {
+    public TicketCsvImporter(TicketService service, WeighbridgeTicketRepository tickets, Validator validator) {
         this.service = service;
         this.tickets = tickets;
+        this.validator = validator;
     }
 
     @Transactional
     public TicketDtos.ImportResult importCsv(Long myTenantId, Long contractId, InputStream in) throws IOException {
         Contract c = service.loadSupplyContractAsBuyer(contractId, myTenantId);
-        List<String[]> rows = read(in);
+        List<CsvParser.Row> rows = read(in);
         List<TicketDtos.ImportError> errors = new ArrayList<>();
         List<WeighbridgeTicket> ok = new ArrayList<>();
         Set<String> seen = new HashSet<>();
 
-        for (int i = 0; i < rows.size(); i++) {
-            int line = i + 2; // 第 1 行是表头
-            String[] f = rows.get(i);
+        for (CsvParser.Row row : rows) {
             try {
-                if (f.length < 6) {
+                List<String> f = row.fields();
+                if (f.size() < 6) {
                     throw BizException.badRequest("列数不足，应为：磅单号,车牌号,司机,毛重,皮重,过磅时间,备注");
                 }
-                String no = f[0].trim();
+                String no = f.get(0).trim();
                 if (no.isEmpty()) {
                     throw BizException.badRequest("磅单号为空");
                 }
                 if (!seen.add(no)) {
                     throw BizException.badRequest("磅单号 " + no + " 在文件中重复");
                 }
-                var req = new TicketDtos.TicketRequest(no, contractId, f[1].trim(),
-                        f[2].trim().isEmpty() ? null : f[2].trim(), decimal(f[3], "毛重"), decimal(f[4], "皮重"),
-                        time(f[5]), f.length > 6 && !f[6].isBlank() ? f[6].trim() : null);
-                if (req.plateNo().isEmpty()) {
-                    throw BizException.badRequest("车牌号为空");
-                }
-                if (req.grossWeight().signum() <= 0) {
-                    throw BizException.badRequest("毛重必须大于 0");
+                var req = new TicketDtos.TicketRequest(no, contractId, f.get(1).trim(),
+                        f.get(2).isBlank() ? null : f.get(2).trim(), decimal(f.get(3), "毛重"), decimal(f.get(4), "皮重"),
+                        time(f.get(5)), f.size() > 6 && !f.get(6).isBlank() ? f.get(6).trim() : null);
+                // 和手工录入用同一套校验（长度、数值范围），错误按行报告
+                var violations = validator.validate(req);
+                if (!violations.isEmpty()) {
+                    throw BizException.badRequest(violations.stream().map(v -> v.getMessage()).sorted()
+                            .collect(java.util.stream.Collectors.joining("；")));
                 }
                 WeighbridgeTicket t = new WeighbridgeTicket();
                 t.setIncineratorTenantId(myTenantId);
                 service.fill(t, req, c);
                 ok.add(t);
             } catch (BizException e) {
-                errors.add(new TicketDtos.ImportError(line, e.getMessage()));
+                errors.add(new TicketDtos.ImportError(row.line(), e.getMessage()));
             }
         }
         if (!seen.isEmpty()) {
@@ -112,25 +112,16 @@ public class TicketCsvImporter {
         }
     }
 
-    private static List<String[]> read(InputStream in) throws IOException {
-        List<String[]> rows = new ArrayList<>();
-        try (var r = new BufferedReader(new StringReader(decode(in.readAllBytes())))) {
-            String header = r.readLine();
-            if (header == null) {
-                throw BizException.badRequest("文件为空");
-            }
-            String line;
-            while ((line = r.readLine()) != null) {
-                if (line.isBlank()) {
-                    continue;
-                }
-                if (rows.size() >= MAX_ROWS) {
-                    throw BizException.badRequest("单次最多导入 " + MAX_ROWS + " 行");
-                }
-                rows.add(line.split(",", -1));
-            }
+    /** 返回数据行（不含表头） */
+    private static List<CsvParser.Row> read(InputStream in) throws IOException {
+        List<CsvParser.Row> rows = CsvParser.parse(decode(in.readAllBytes()));
+        if (rows.isEmpty()) {
+            throw BizException.badRequest("文件为空");
         }
-        return rows;
+        if (rows.size() - 1 > MAX_ROWS) {
+            throw BizException.badRequest("单次最多导入 " + MAX_ROWS + " 行");
+        }
+        return rows.subList(1, rows.size());
     }
 
     private static BigDecimal decimal(String s, String field) {

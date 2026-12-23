@@ -2,6 +2,7 @@ package com.wastelink.user;
 
 import com.wastelink.common.ApiResponse;
 import com.wastelink.security.SecurityUtils;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,8 +26,9 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ApiResponse<UserDtos.LoginResponse> login(@Valid @RequestBody UserDtos.LoginRequest req) {
-        return ApiResponse.ok(auth.login(req));
+    public ApiResponse<UserDtos.LoginResponse> login(@Valid @RequestBody UserDtos.LoginRequest req,
+                                                     HttpServletRequest http) {
+        return ApiResponse.ok(auth.login(req, http.getRemoteAddr()));
     }
 
     @PostMapping("/wx-login")
@@ -35,8 +37,9 @@ public class AuthController {
     }
 
     @PostMapping("/wx-bind")
-    public ApiResponse<UserDtos.LoginResponse> wxBind(@Valid @RequestBody UserDtos.WxBindRequest req) {
-        return ApiResponse.ok(auth.wxBind(req));
+    public ApiResponse<UserDtos.LoginResponse> wxBind(@Valid @RequestBody UserDtos.WxBindRequest req,
+                                                      HttpServletRequest http) {
+        return ApiResponse.ok(auth.wxBind(req, http.getRemoteAddr()));
     }
 
     @PostMapping("/wx-unbind")

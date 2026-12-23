@@ -7,11 +7,11 @@
   P.overview = async main => {
     const [o, contracts, settlements] = await Promise.all([
       api('GET', `/api/stats/overview?from=${monthStart()}&to=${today()}`),
-      api('GET', '/api/contracts?status=PENDING&size=50'),
-      api('GET', '/api/settlements?status=PENDING&size=50'),
+      WL.apiAll('/api/contracts?status=PENDING&size=100'),
+      WL.apiAll('/api/settlements?status=PENDING&size=100'),
     ]);
-    const todoC = contracts.items.filter(c => c.awaitingMyConfirmation);
-    const todoS = settlements.items.filter(s => s.awaitingMyConfirmation);
+    const todoC = contracts.filter(c => c.awaitingMyConfirmation);
+    const todoS = settlements.filter(s => s.awaitingMyConfirmation);
     const metrics = [
       ['fleet', '过磅车次', o.ticketCount, '车'],
       ['tickets', '过磅净重', ton(o.netWeight), '吨'],
@@ -59,7 +59,7 @@
     if (r.id) return contractDetail(main, r.id);
     const q = r.query;
     const page = await api('GET', '/api/contracts?' + new URLSearchParams({
-      status: q.get('status') || '', type: q.get('type') || '', keyword: q.get('keyword') || '', size: 100 }));
+      status: q.get('status') || '', type: q.get('type') || '', keyword: q.get('keyword') || '', size: 100, page: q.get('p') || 0 }));
     main.innerHTML = `
       <div class="page-head"><h2>合同</h2>${App.isManager ? '<a class="btn" href="#/contracts/new">新建合同</a>' : ''}</div>
       <form class="filters" id="flt">
@@ -76,12 +76,14 @@
           <td class="wrap">${esc(c.sellerName)} → ${esc(c.buyerName)}</td><td>${esc(c.wasteType)}</td>
           <td>${c.startDate} 至 ${c.endDate}</td>
           <td>${App.statusTag(c.status, c.statusLabel)} ${c.awaitingMyConfirmation ? '<span class="tag warn">待我确认</span>' : ''}</td></tr>`).join('')}
-        </tbody></table></div>` : `<div class="card empty">没有符合条件的合同${App.isManager ? '<br><a href="#/contracts/new">新建一份合同</a>' : ''}</div>`}`;
+        </tbody></table></div>` : `<div class="card empty">没有符合条件的合同${App.isManager ? '<br><a href="#/contracts/new">新建一份合同</a>' : ''}</div>`}
+      ${WL.pager(page)}`;
     const f = main.querySelector('#flt');
     WL.bindSegmented(main, 'seg', v => { f.status.value = v; f.requestSubmit(); });
     ['status', 'type', 'keyword'].forEach(k => f[k].value = q.get(k) || '');
     f.onsubmit = e => { e.preventDefault(); App.go('#/contracts?' + new URLSearchParams(formData(f))); };
     bindRowLinks(main);
+    App.bindPager(main, r);
   };
 
   const COUNTERPARTY_TYPES = { SUPPLIER: ['SUPPLY_CHAIN', 'INCINERATOR'], SUPPLY_CHAIN: ['SUPPLIER', 'INCINERATOR'], INCINERATOR: ['SUPPLY_CHAIN', 'SUPPLIER'] };
@@ -237,7 +239,7 @@
     const contracts = await App.contractOptions();
     const supply = contracts.filter(c => c.type === 'SUPPLY');
     const params = { contractId: q.get('contractId') || '', from: q.get('from') || monthStart(), to: q.get('to') || today(),
-                     plateNo: q.get('plateNo') || '', hasReport: q.get('hasReport') || '', size: 200 };
+                     plateNo: q.get('plateNo') || '', hasReport: q.get('hasReport') || '', size: 200, page: q.get('p') || 0 };
     const page = await api('GET', '/api/tickets?' + new URLSearchParams(params));
     const activeSupply = supply.filter(c => c.status === 'ACTIVE');
     main.innerHTML = `
@@ -250,7 +252,7 @@
         <select name="hasReport"><option value="">检测报告：全部</option><option value="true">已关联</option><option value="false">未关联</option></select>
         <button class="btn ghost">查询</button>
       </form>
-      <p class="hint">共 ${page.total} 张，净重合计 ${ton(page.items.reduce((s, t) => s + Number(t.netWeight), 0))} 吨</p>
+      <p class="hint">共 ${page.total} 张，净重合计 ${ton(page.netWeight)} 吨</p>
       ${page.items.length ? `<div class="table-wrap"><table>
         <thead><tr><th>磅单号</th><th>合同</th><th>车牌</th><th>司机</th><th class="num">毛重</th><th class="num">皮重</th><th class="num">净重（吨）</th><th>过磅时间</th><th>热值 / 含水率</th><th></th></tr></thead>
         <tbody>${page.items.map(t => `<tr>
@@ -260,7 +262,9 @@
           <td>${t.qualityReportId ? `${esc(t.calorificValue)} 大卡 / ${esc(t.moisture)}%<br><span class="tag ${t.reportStatus === '已确认' ? 'ok' : 'warn'}">${esc(t.reportStatus)}</span>` : '<span class="tag">无报告 · 未抽检</span>'}</td>
           <td>${App.isPlant ? `<button class="btn sm ghost" data-edit="${t.id}">修改</button><button class="btn sm danger" data-del="${t.id}">删除</button>` : ''}
               ${App.T === 'SUPPLY_CHAIN' ? `<button class="btn sm ghost" data-src="${t.id}">${t.sourceContractId ? '改' : ''}关联收购合同</button>` : ''}</td>
-        </tr>`).join('')}</tbody></table></div>` : '<div class="card empty">没有符合条件的地磅单</div>'}`;
+        </tr>`).join('')}</tbody></table></div>` : '<div class="card empty">没有符合条件的地磅单</div>'}
+      ${WL.pager(page)}`;
+    App.bindPager(main, r);
     const f = main.querySelector('#flt');
     f.hasReport.value = params.hasReport;
     f.onsubmit = e => { e.preventDefault(); App.go('#/tickets?' + new URLSearchParams(formData(f))); };

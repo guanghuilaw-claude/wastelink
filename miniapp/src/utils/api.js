@@ -56,6 +56,16 @@ export function api(method, url, data, opts = {}) {
   })
 }
 
+/** 取出分页接口的全部记录：下拉选项、待办清单这些地方不能只看第一页 */
+export async function apiAll(url) {
+  const items = []
+  for (let page = 0; ; page++) {
+    const r = await api('GET', url + (url.includes('?') ? '&' : '?') + 'page=' + page)
+    items.push(...r.items)
+    if (!r.items.length || items.length >= r.total) return items
+  }
+}
+
 /** 上传文件（检测报告照片），formData 只能是文本字段 */
 export function upload(url, filePath, formData) {
   const header = {}
