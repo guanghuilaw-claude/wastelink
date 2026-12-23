@@ -75,6 +75,11 @@ public class ReportController {
         return ApiResponse.ok(service.listByContract(contractId, SecurityUtils.tenantId()));
     }
 
+    @GetMapping("/pending")
+    public ApiResponse<List<ReportDtos.PendingView>> pending() {
+        return ApiResponse.ok(service.awaitingMyReview(SecurityUtils.tenantId()));
+    }
+
     @GetMapping("/{id}")
     public ApiResponse<ReportDtos.ReportView> get(@PathVariable Long id) {
         return ApiResponse.ok(service.get(id, SecurityUtils.tenantId()));

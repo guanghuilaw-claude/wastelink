@@ -17,6 +17,9 @@ import org.springframework.web.multipart.MultipartFile;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.function.Function;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -122,6 +125,21 @@ public class ReportService {
         contracts.findById(contractId).filter(access::canSee)
                 .orElseThrow(() -> BizException.notFound("合同"));
         return reports.findByContractIdOrderByReportedOnDescIdDesc(contractId).stream().map(this::view).toList();
+    }
+
+    /** 等当前账号确认的检测报告；不能确认的账号（非焚烧厂主管、负责人）得到空列表 */
+    @Transactional(readOnly = true)
+    public List<ReportDtos.PendingView> awaitingMyReview(Long myTenantId) {
+        var scope = access.scope();
+        List<QualityReport> pending = reports.findForBuyer(myTenantId, QualityReport.Status.PENDING);
+        Map<Long, Contract> cs = contracts.findAllById(pending.stream().map(QualityReport::getContractId).toList())
+                .stream().collect(Collectors.toMap(Contract::getId, Function.identity()));
+        return pending.stream()
+                .filter(r -> scope.allows(r.getContractId()) && canApprove(cs.get(r.getContractId()), myTenantId))
+                .map(r -> new ReportDtos.PendingView(r.getId(), r.getContractId(), cs.get(r.getContractId()).getName(),
+                        r.getReportNo(), r.getLabName(), r.getCalorificValue(), r.getMoisture(), r.getReportedOn(),
+                        tickets.findByQualityReportId(r.getId()).size()))
+                .toList();
     }
 
     @Transactional(readOnly = true)

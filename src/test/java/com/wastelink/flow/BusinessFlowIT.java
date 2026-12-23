@@ -1182,6 +1182,41 @@ class BusinessFlowIT {
                 .isEqualTo("CONFIRMED");
     }
 
+    @Test
+    @Order(28)
+    void 待确认检测报告只出现在能确认的账号首页() throws Exception {
+        long sc = newContract(plantId);
+        ok(confirmContract(sc), plant, null);
+        long ticket = newTicket(sc, "PD-1", "2026-10-01");
+        long id = ok(multipart("/api/quality-reports").file(reportData(Map.of("reportNo", "PD-R", "contractId", sc,
+                "labName", "检测中心", "reportedOn", "2026-10-02", "calorificValue", 4500, "moisture", 30,
+                "ticketIds", new long[]{ticket}))), chain, null).get("id").asLong();
+
+        JsonNode mine = pendingReport(plant, id);
+        assertThat(mine.get("contractId").asLong()).isEqualTo(sc);
+        assertThat(mine.get("ticketCount").asInt()).isEqualTo(1);
+        // 操作员、没分配到合同的主管、上传方都没有这条待办
+        String op = tokenOf("plant_op27", "password123"), sup = tokenOf("plant_sup27", "password123");
+        assertThat(pendingReport(op, id)).isNull();
+        assertThat(pendingReport(sup, id)).isNull();
+        assertThat(ok(get("/api/quality-reports/pending"), chain, null)).isEmpty();
+        long supId = ok(get("/api/auth/me"), sup, null).get("userId").asLong();
+        ok(put("/api/contracts/" + sc + "/members"), plant, Map.of("userIds", List.of(supId)));
+        assertThat(pendingReport(sup, id)).isNotNull();
+
+        ok(post("/api/quality-reports/" + id + "/review"), plant, approval(id));
+        assertThat(pendingReport(plant, id)).isNull();
+    }
+
+    JsonNode pendingReport(String token, long reportId) throws Exception {
+        for (JsonNode n : ok(get("/api/quality-reports/pending"), token, null)) {
+            if (n.get("id").asLong() == reportId) {
+                return n;
+            }
+        }
+        return null;
+    }
+
     String bindTicketFor(String code) throws Exception {
         return ok(post("/api/auth/wx-login"), null, Map.of("code", code)).get("bindTicket").asText();
     }

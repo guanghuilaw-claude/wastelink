@@ -5,10 +5,12 @@
 
   // ================= 概览 =================
   P.overview = async main => {
-    const [o, contracts, settlements] = await Promise.all([
+    const reviewsReports = App.isPlant && App.isManager;
+    const [o, contracts, settlements, todoR] = await Promise.all([
       api('GET', `/api/stats/overview?from=${monthStart()}&to=${today()}`),
       WL.apiAll('/api/contracts?status=PENDING&size=100'),
       WL.apiAll('/api/settlements?status=PENDING&size=100'),
+      reviewsReports ? api('GET', '/api/quality-reports/pending') : [],
     ]);
     const todoC = contracts.filter(c => c.awaitingMyConfirmation);
     const todoS = settlements.filter(s => s.awaitingMyConfirmation);
@@ -20,12 +22,19 @@
       ['settlements', '应付', money(o.payable), '元'],
     ];
     const links = [['contracts', '合同管理'], ['tickets', '地磅单'], ['reports', '检测报告'], ['settlements', '结算管理']];
-    const task = (path, label, rows, table) => `
+    const task = (path, label, rows, table, all = path) => `
       <section class="wl-task">
-        <header>${WL.icon(path)}待确认${label}<b>${rows.length}</b><a href="#/${path}">查看全部 ›</a></header>
+        <header>${WL.icon(path)}待确认${label}<b>${rows.length}</b><a href="#/${all}">查看全部 ›</a></header>
         ${rows.length ? `<div class="wl-scroll">${table}</div>` :
           `<div class="wl-clear"><span>✓</span>暂无待确认的${label}</div>`}
       </section>`;
+    // [卡片, 条数]：有待办的排前面
+    const todos = [
+      [task('contracts','合同',todoC, `<table>${todoC.map(c => `<tr class="click" data-h="#/contracts/${c.id}"><td>${esc(c.contractNo)}</td><td class="wrap">${esc(c.name)}</td><td class="wrap">${esc(c.sellerName)} → ${esc(c.buyerName)}</td></tr>`).join('')}</table>`), todoC.length],
+      ...(reviewsReports ? [[task('reports','检测报告',todoR, `<table>${todoR.map(x => `<tr class="click" data-h="#/reports?contractId=${x.contractId}"><td>${esc(x.reportNo)}</td><td class="wrap">${esc(x.contractName)}</td><td>${esc(x.calorificValue)} 大卡 · 含水 ${esc(x.moisture)}%</td><td class="num">${x.ticketCount} 车</td></tr>`).join('')}</table>`,
+        todoR.length ? 'reports?contractId=' + todoR[0].contractId : 'reports'), todoR.length]] : []),
+      [task('settlements','结算单',todoS, `<table>${todoS.map(s => `<tr class="click" data-h="#/settlements/${s.id}"><td>${esc(s.settlementNo)}</td><td class="wrap">${esc(s.contractName)}</td><td>${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${money(s.totalAmount)} 元</td></tr>`).join('')}</table>`), todoS.length],
+    ];
     main.innerHTML = `
       <div class="wl-home">
         <header class="wl-title"><h2>工作台</h2><span>${today().replace('-', '年').replace('-', '月')}日　${new Date().toLocaleDateString('zh-CN', {weekday:'long'})}</span></header>
@@ -41,9 +50,7 @@
         <div class="wl-links">${links.map(([path,name]) => `
           <a href="#/${path}">${WL.icon(path)}${name}<span>↗</span></a>`).join('')}</div>
         <h3>我的待办</h3>
-        <div class="wl-tasks">
-          ${task('contracts','合同',todoC, `<table>${todoC.map(c => `<tr class="click" data-h="#/contracts/${c.id}"><td>${esc(c.contractNo)}</td><td class="wrap">${esc(c.name)}</td><td class="wrap">${esc(c.sellerName)} → ${esc(c.buyerName)}</td></tr>`).join('')}</table>`)}
-          ${task('settlements','结算单',todoS, `<table>${todoS.map(s => `<tr class="click" data-h="#/settlements/${s.id}"><td>${esc(s.settlementNo)}</td><td class="wrap">${esc(s.contractName)}</td><td>${s.periodStart} 至 ${s.periodEnd}</td><td class="num">${money(s.totalAmount)} 元</td></tr>`).join('')}</table>`)}
+        <div class="wl-tasks">${[...todos].sort((a, b) => !a[1] - !b[1]).map(t => t[0]).join('')}
         </div>
       </div>`;
     bindRowLinks(main);

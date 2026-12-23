@@ -102,7 +102,7 @@ mvn verify      # 另跑端到端集成测试，需要本机 PostgreSQL 的 wast
 | `/api/contracts` | 合同：列表、新建、修改、`/confirm?termsVersion=`（须带上看到的条款版本）、`/terminate`、`/fleet` |
 | `/api/fleet/vehicles`、`/drivers` | 车辆、司机 |
 | `/api/tickets` | 地磅单；`/import` CSV 导入；`/{id}/source-contract` 关联收购合同 |
-| `/api/quality-reports` | 检测报告：上传、`/mp` 小程序拍照上传、`/review` 确认或退回、`/tickets` 关联磅单、`/file` 下载 |
+| `/api/quality-reports` | 检测报告：上传、`/mp` 小程序拍照上传、`/pending` 待我确认、`/review` 确认或退回、`/tickets` 关联磅单、`/file` 下载 |
 | `/api/settlements` | 结算：生成、`/items/{id}/price` 填写或改价、`/confirm?revision=`（须带上看到的版本）、`/cancel`、`/change-request`（`/approve`、`/reject`）、`/logs` 操作记录 |
 | `/api/pricing/default-template`、`/trial` | 查看默认价、试算 |
 | `/api/stats/overview`、`/settlement` | 统计 |

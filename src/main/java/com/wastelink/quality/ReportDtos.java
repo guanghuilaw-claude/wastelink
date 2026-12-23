@@ -45,6 +45,11 @@ public final class ReportDtos {
                              List<SettledTicket> settledUnsampled) {
     }
 
+    /** 首页待办里的一行 */
+    public record PendingView(Long id, Long contractId, String contractName, String reportNo, String labName,
+                              Integer calorificValue, BigDecimal moisture, LocalDate reportedOn, int ticketCount) {
+    }
+
     public record SettledTicket(String ticketNo, String settlementNo) {
     }
 }

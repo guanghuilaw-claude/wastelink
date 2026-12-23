@@ -7,9 +7,9 @@
     </view>
 
     <!-- 需要我处理的事放最上面 -->
-    <view v-if="todoC.length || todoS.length" class="todo">
+    <view v-if="todoCount" class="todo">
       <view class="todo-hd">
-        <view class="todo-badge">{{ todoC.length + todoS.length }}</view>
+        <view class="todo-badge">{{ todoCount }}</view>
         <view class="todo-t">等你确认</view>
       </view>
       <view class="group">
@@ -18,6 +18,14 @@
           <view class="cell-main">
             <view class="cell-title">{{ c.name }}</view>
             <view class="cell-sub">合同 · {{ c.sellerName }}</view>
+          </view>
+          <view class="chevron" />
+        </view>
+        <view v-for="x in todoR" :key="'r' + x.id" class="cell tap has-lg" @tap="go('/pages/reports/list?contractId=' + x.contractId)">
+          <view class="tile lg teal"><image src="/static/glyph/flask.png" /></view>
+          <view class="cell-main">
+            <view class="cell-title">{{ x.contractName }}</view>
+            <view class="cell-sub num">检测报告 · {{ x.calorificValue }} 大卡 · 含水 {{ x.moisture }}%</view>
           </view>
           <view class="chevron" />
         </view>
@@ -73,10 +81,10 @@
       </view>
     </view>
 
-    <view v-if="loaded && !todoC.length && !todoS.length" class="done">
+    <view v-if="loaded && !todoCount" class="done">
       <view class="done-ico"><image src="/static/glyph/check.png" /></view>
       <view class="done-t">没有待确认的事项</view>
-      <view class="done-s">合同和结算单需要你确认时会出现在这里</view>
+      <view class="done-s">{{ reviewsReports ? '合同、结算单和检测报告' : '合同和结算单' }}需要你确认时会出现在这里</view>
     </view>
   </view>
 </template>
@@ -94,6 +102,9 @@ const r = ref(roles())
 const o = ref({})
 const todoC = ref([])
 const todoS = ref([])
+const todoR = ref([])
+const todoCount = computed(() => todoC.value.length + todoS.value.length + todoR.value.length)
+const reviewsReports = computed(() => r.value.isPlant && r.value.isManager)
 const loaded = ref(false)
 const range = computed(() => `${monthStart().slice(5)} 至 ${today().slice(5)}`)
 const dateLabel = computed(() => todayLabel(today()))
@@ -102,16 +113,18 @@ async function load() {
   if (!token()) return
   acc.value = account() || {}
   r.value = roles()
-  const [ov, cs, ss] = await Promise.all([
+  const [ov, cs, ss, rs] = await Promise.all([
     api('GET', `/api/stats/overview?from=${monthStart()}&to=${today()}`),
     apiAll('/api/contracts?status=PENDING&size=100'),
     apiAll('/api/settlements?status=PENDING&size=100'),
+    reviewsReports.value ? api('GET', '/api/quality-reports/pending') : [],
   ])
   o.value = ov
   todoC.value = cs.filter(c => c.awaitingMyConfirmation)
   todoS.value = ss.filter(s => s.awaitingMyConfirmation)
+  todoR.value = rs
   loaded.value = true
-  const n = todoC.value.length + todoS.value.length
+  const n = todoCount.value
   if (n) uni.setTabBarBadge({ index: 0, text: String(n) })
   else uni.removeTabBarBadge({ index: 0 })
 }
