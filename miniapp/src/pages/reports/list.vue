@@ -20,6 +20,7 @@
             <view class="cell-title">{{ x.calorificValue }} 大卡 · 含水 {{ x.moisture }}%</view>
             <view class="cell-sub">{{ x.reportNo }} · {{ x.labName }} · {{ x.reportedOn }}</view>
             <view class="cell-sub">磅单：{{ x.ticketNos.length ? x.ticketNos.join('、') : '未关联' }}</view>
+            <view v-if="x.settledUnsampled.length" class="cell-sub"><text class="tag warn">有车次已按未抽检结算</text> 结算金额未按本报告计算</view>
           </view>
           <text class="tag" :class="tone[x.status]">{{ x.statusLabel }}</text>
           <view class="chevron" />

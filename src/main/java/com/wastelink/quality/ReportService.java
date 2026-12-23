@@ -4,6 +4,7 @@ import com.wastelink.access.ContractAccess;
 import com.wastelink.common.BizException;
 import com.wastelink.contract.Contract;
 import com.wastelink.contract.ContractRepository;
+import com.wastelink.settlement.UnsampledSettlements;
 import com.wastelink.weighbridge.WeighbridgeTicket;
 import com.wastelink.weighbridge.WeighbridgeTicketRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,11 +27,13 @@ public class ReportService {
     private final JdbcTemplate jdbc;
 
     private final ContractAccess access;
+    private final UnsampledSettlements unsampled;
 
     public ReportService(QualityReportRepository reports, ContractRepository contracts,
                          WeighbridgeTicketRepository tickets, ReportFileStorage storage, JdbcTemplate jdbc,
-            ContractAccess access) {
+            ContractAccess access, UnsampledSettlements unsampled) {
         this.access = access;
+        this.unsampled = unsampled;
         this.reports = reports;
         this.contracts = contracts;
         this.tickets = tickets;
@@ -212,10 +215,16 @@ public class ReportService {
     }
 
     private ReportDtos.ReportView view(QualityReport r) {
-        List<String> nos = tickets.findByQualityReportId(r.getId()).stream().map(WeighbridgeTicket::getTicketNo).toList();
+        List<WeighbridgeTicket> linked = tickets.findByQualityReportId(r.getId());
+        List<String> nos = linked.stream().map(WeighbridgeTicket::getTicketNo).toList();
+        var settledBy = unsampled.byTicket(linked.stream().map(WeighbridgeTicket::getId).toList());
+        List<ReportDtos.SettledTicket> settled = linked.stream()
+                .flatMap(t -> settledBy.getOrDefault(t.getId(), List.of()).stream()
+                        .map(no -> new ReportDtos.SettledTicket(t.getTicketNo(), no)))
+                .toList();
         return new ReportDtos.ReportView(r.getId(), r.getReportNo(), r.getContractId(), r.getUploadedByTenantId(),
                 r.getLabName(), r.getSampledOn(), r.getReportedOn(), r.getCalorificValue(), r.getMoisture(),
                 r.getFileName(), r.getFilePath() != null, r.getStatus(), r.getStatus().label(), r.getConfirmedAt(),
-                r.getRemark(), nos, r.getRevision(), r.getCreatedAt());
+                r.getRemark(), nos, r.getRevision(), r.getCreatedAt(), settled);
     }
 }

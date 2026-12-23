@@ -41,7 +41,7 @@
         <view class="check" :class="{ on: picked.includes(t.id) }" />
         <view class="cell-main">
           <view class="cell-title">{{ t.plateNo }} <text class="muted small">{{ t.ticketNo }}</text></view>
-          <view class="cell-sub">{{ shortDt(t.weighedAt) }} · {{ ton(t.netWeight) }} 吨</view>
+          <view class="cell-sub">{{ shortDt(t.weighedAt) }} · {{ ton(t.netWeight) }} 吨 <text v-if="t.unsampledSettlementNos.length" class="tag warn">已按未抽检结算</text></view>
         </view>
       </view>
     </view>
@@ -115,9 +115,24 @@ function check() {
   return ''
 }
 
+// 选中的车次里有已按未抽检结算的：提示后由用户决定是否继续
+function confirmSettled() {
+  const hit = tickets.value.filter(t => picked.value.includes(t.id) && t.unsampledSettlementNos.length)
+  if (!hit.length) return Promise.resolve(true)
+  const sheets = [...new Set(hit.flatMap(t => t.unsampledSettlementNos))]
+  return new Promise(resolve => uni.showModal({
+    title: `${hit.length} 车已按未抽检结算`,
+    content: `结算单 ${sheets.join('、')} 的金额不会因为补挂报告而改变。`,
+    confirmText: '仍要上传',
+    success: res => resolve(res.confirm),
+    fail: () => resolve(false),
+  }))
+}
+
 async function submit() {
   const err = check()
   if (err) return uni.showToast({ title: err, icon: 'none' })
+  if (!await confirmSettled()) return
   busy.value = true
   try {
     const data = { ...form, calorificValue: Number(form.calorificValue), moisture: Number(form.moisture), ticketIds: picked.value }

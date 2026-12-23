@@ -40,7 +40,13 @@
       bg.remove();
       if (prevFocus && prevFocus.focus) prevFocus.focus();
     };
-    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); bg.dispatchEvent(new Event('cancel')); } };
+    // 多层弹窗时 Esc 只关最上面一层
+    const onKey = e => {
+      if (e.key === 'Escape' && bg === [...document.querySelectorAll('.modal-bg')].pop()) {
+        e.preventDefault();
+        bg.dispatchEvent(new Event('cancel'));
+      }
+    };
     document.addEventListener('keydown', onKey);
     bg.addEventListener('mousedown', e => { if (e.target === bg) bg.dispatchEvent(new Event('cancel')); });
     return { bg, box, close };

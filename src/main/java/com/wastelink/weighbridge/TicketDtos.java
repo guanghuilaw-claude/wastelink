@@ -36,7 +36,9 @@ public final class TicketDtos {
                              String plateNo, String driverName, Long vehicleId, Long driverId,
                              BigDecimal grossWeight, BigDecimal tareWeight, BigDecimal netWeight, Instant weighedAt,
                              Long qualityReportId, Integer calorificValue, BigDecimal moisture, String reportStatus,
-                             String remark) {
+                             String remark,
+                             /** 按未抽检计价、且本企业可见的结算单号 */
+                             List<String> unsampledSettlementNos) {
     }
 
     /** netWeight：全部查询结果（不只本页）的净重合计 */

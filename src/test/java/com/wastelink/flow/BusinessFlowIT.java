@@ -1100,6 +1100,48 @@ class BusinessFlowIT {
         tokenOf("locked1", "password456");
     }
 
+    @Test
+    @Order(26)
+    void 已按未抽检结算的车次_补挂报告允许但有提示_只提示结算单的双方() throws Exception {
+        long sc = newContract(plantId);
+        ok(confirmContract(sc), plant, null);
+        long pc = newContract(supplierId);
+        ok(confirmContract(pc), supplier, null);
+        long ticket = newTicket(sc, "US-1", "2026-08-01");
+        ok(put("/api/tickets/" + ticket + "/source-contract"), chain, Map.of("sourceContractId", pc));
+        Map<String, Object> period = Map.of("periodStart", "2026-08-01", "periodEnd", "2026-08-01");
+        JsonNode sale = ok(post("/api/settlements"), chain, Map.of("contractId", sc,
+                "periodStart", period.get("periodStart"), "periodEnd", period.get("periodEnd")));
+        JsonNode buy = ok(post("/api/settlements"), chain, Map.of("contractId", pc,
+                "periodStart", period.get("periodStart"), "periodEnd", period.get("periodEnd")));
+        String saleNo = sale.get("settlementNo").asText(), buyNo = buy.get("settlementNo").asText();
+
+        // 焚烧厂只看到自己参与的供货结算单，看不到收购结算单
+        assertThat(unsampledNos(sc, plant)).containsExactly(saleNo);
+        assertThat(unsampledNos(sc, chain)).containsExactlyInAnyOrder(saleNo, buyNo);
+
+        JsonNode r = ok(multipart("/api/quality-reports").file(reportData(Map.of("reportNo", "US-R", "contractId", sc,
+                "labName", "检测中心", "reportedOn", "2026-08-02", "calorificValue", 4500, "moisture", 30,
+                "ticketIds", new long[]{ticket}))), plant, null);
+        assertThat(r.get("settledUnsampled")).extracting(x -> x.get("settlementNo").asText()).containsExactly(saleNo);
+        JsonNode seenByChain = ok(get("/api/quality-reports/" + r.get("id").asLong()), chain, null);
+        assertThat(seenByChain.get("settledUnsampled")).hasSize(2);
+        // 金额不变
+        assertThat(ok(get("/api/settlements/" + sale.get("id").asLong()), plant, null).get("totalAmount").decimalValue())
+                .isEqualByComparingTo(sale.get("totalAmount").decimalValue());
+
+        // 作废后不再提示
+        ok(post("/api/settlements/" + sale.get("id").asLong() + "/cancel"), chain, null);
+        assertThat(unsampledNos(sc, plant)).isEmpty();
+    }
+
+    List<String> unsampledNos(long contractId, String token) throws Exception {
+        List<String> nos = new java.util.ArrayList<>();
+        ok(get("/api/tickets").param("contractId", "" + contractId), token, null)
+                .at("/items/0/unsampledSettlementNos").forEach(n -> nos.add(n.asText()));
+        return nos;
+    }
+
     String bindTicketFor(String code) throws Exception {
         return ok(post("/api/auth/wx-login"), null, Map.of("code", code)).get("bindTicket").asText();
     }

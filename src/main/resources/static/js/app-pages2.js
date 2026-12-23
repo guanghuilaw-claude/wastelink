@@ -27,7 +27,7 @@
         <tbody>${list.map(x => `<tr>
           <td>${esc(x.reportNo)}</td><td class="wrap">${esc(x.labName)}</td><td>${x.reportedOn}</td>
           <td class="num">${esc(x.calorificValue)}</td><td class="num">${esc(x.moisture)}</td>
-          <td class="small wrap">${x.ticketNos.map(esc).join('、') || '—'}</td>
+          <td class="small wrap">${x.ticketNos.map(esc).join('、') || '—'}${settledNote(x.settledUnsampled)}</td>
           <td>${App.statusTag(x.status, x.statusLabel)}</td>
           <td>${x.hasFile ? `<button class="btn sm ghost" data-file="${x.id}">查看文件</button>` : ''}
               ${App.isPlant || x.status !== 'CONFIRMED' ? `<button class="btn sm ghost" data-link="${x.id}">关联磅单</button>` : ''}
@@ -42,6 +42,12 @@
     const up = main.querySelector('#up');
     if (up) up.onclick = () => uploadDialog(cid);
   };
+
+  function settledNote(list) {
+    if (!list.length) return '';
+    const tickets = [...new Set(list.map(x => x.ticketNo))], sheets = [...new Set(list.map(x => x.settlementNo))];
+    return `<br><span class="tag warn">${tickets.length} 车已按未抽检结算</span><br><span class="muted">${esc(sheets.join('、'))} 的金额未按本报告计算</span>`;
+  }
 
   async function review(id, approve, revision) {
     const remark = approve ? null : await WL.ask('退回检测报告', '退回原因（对方会看到）', { required: true, confirmText: '退回' });
@@ -63,10 +69,21 @@
 
   function ticketChecks(tickets) {
     return tickets.length ? `<div class="check-list">
-      ${tickets.map(t => `<label><input type="checkbox" name="t" value="${t.id}"> ${esc(t.ticketNo)} · ${esc(t.plateNo)} · ${ton(t.netWeight)} 吨 · ${dt(t.weighedAt)}</label>`).join('')}</div>`
+      ${tickets.map(t => `<label><input type="checkbox" name="t" value="${t.id}"> ${esc(t.ticketNo)} · ${esc(t.plateNo)} · ${ton(t.netWeight)} 吨 · ${dt(t.weighedAt)}${t.unsampledSettlementNos.length ? ' <span class="tag warn">已按未抽检结算</span>' : ''}</label>`).join('')}</div>`
       : '<p class="muted">近 90 天没有未关联报告的地磅单</p>';
   }
   const pickedTickets = form => [...form.querySelectorAll('input[name=t]:checked')].map(i => +i.value);
+
+  /** 选中的车次里有已按未抽检结算的：提示后由用户决定是否继续。取消则抛出，让弹窗保持打开。 */
+  async function confirmSettled(tickets, ids) {
+    const hit = tickets.filter(t => ids.includes(t.id) && t.unsampledSettlementNos.length);
+    if (!hit.length) return;
+    const sheets = [...new Set(hit.flatMap(t => t.unsampledSettlementNos))];
+    const ok = await WL.alert({ title: `${hit.length} 车已按未抽检结算`,
+      message: `结算单 ${sheets.join('、')} 的金额不会因为补挂报告而改变。从未确认过的结算单可以作废后重新生成；确认过的需申请修改后改价。`,
+      confirmText: '仍要关联' });
+    if (!ok) throw new Error('已取消');
+  }
 
   async function uploadDialog(contractId) {
     const tickets = await ticketsWithoutReport(contractId);
@@ -87,6 +104,7 @@
         const data = { reportNo: v.reportNo, labName: v.labName, sampledOn: v.sampledOn || null, reportedOn: v.reportedOn,
           calorificValue: +v.calorificValue, moisture: +v.moisture, remark: v.remark, contractId: +contractId,
           ticketIds: pickedTickets(form) };
+        await confirmSettled(tickets, data.ticketIds);
         const fd = new FormData();
         fd.append('data', new Blob([JSON.stringify(data)], { type: 'application/json' }));
         if (form.file.files[0]) fd.append('file', form.file.files[0]);
@@ -98,7 +116,9 @@
   async function linkDialog(contractId, reportId) {
     const tickets = await ticketsWithoutReport(contractId);
     App.modal('关联地磅单', ticketChecks(tickets), async form => {
-      await api('POST', `/api/quality-reports/${reportId}/tickets`, { ticketIds: pickedTickets(form) });
+      const ticketIds = pickedTickets(form);
+      await confirmSettled(tickets, ticketIds);
+      await api('POST', `/api/quality-reports/${reportId}/tickets`, { ticketIds });
       toast('已关联'); App.route();
     });
   }

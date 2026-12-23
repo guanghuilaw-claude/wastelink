@@ -40,6 +40,11 @@ public final class ReportDtos {
     public record ReportView(Long id, String reportNo, Long contractId, Long uploadedByTenantId, String labName,
                              LocalDate sampledOn, LocalDate reportedOn, Integer calorificValue, BigDecimal moisture,
                              String fileName, boolean hasFile, QualityReport.Status status, String statusLabel,
-                             Instant confirmedAt, String remark, List<String> ticketNos, int revision, Instant createdAt) {
+                             Instant confirmedAt, String remark, List<String> ticketNos, int revision, Instant createdAt,
+                             /** 本报告的车次里，已按未抽检结算的（结算单金额未按本报告计价） */
+                             List<SettledTicket> settledUnsampled) {
+    }
+
+    public record SettledTicket(String ticketNo, String settlementNo) {
     }
 }

@@ -10,6 +10,7 @@ import com.wastelink.fleet.FleetDtos;
 import com.wastelink.fleet.Vehicle;
 import com.wastelink.fleet.VehicleRepository;
 import com.wastelink.quality.QualityReport;
+import com.wastelink.settlement.UnsampledSettlements;
 import com.wastelink.quality.QualityReportRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -22,6 +23,7 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -40,11 +42,13 @@ public class TicketService {
     private final JdbcTemplate jdbc;
 
     private final ContractAccess access;
+    private final UnsampledSettlements unsampled;
 
     public TicketService(WeighbridgeTicketRepository tickets, ContractRepository contracts, VehicleRepository vehicles,
                          DriverRepository drivers, QualityReportRepository reports, JdbcTemplate jdbc,
-            ContractAccess access) {
+            ContractAccess access, UnsampledSettlements unsampled) {
         this.access = access;
+        this.unsampled = unsampled;
         this.tickets = tickets;
         this.contracts = contracts;
         this.vehicles = vehicles;
@@ -142,10 +146,12 @@ public class TicketService {
         Map<Long, QualityReport> rs = reports.findAllById(rids).stream()
                 .collect(Collectors.toMap(QualityReport::getId, Function.identity()));
         // 合计按全部查询结果算，不能只加当前这一页
+        Map<Long, List<String>> settled = unsampled.byTicket(p.stream().map(WeighbridgeTicket::getId).toList());
         BigDecimal netWeight = tickets.sumVisible(myTenantId, scope.all(), scope.idsForQuery(), contractId, from, to,
                 plate, hasReport);
         return new TicketDtos.TicketPage(p.getContent().stream()
-                .map(t -> view(t, nos.get(t.getContractId()), rs.get(t.getQualityReportId()))).toList(),
+                .map(t -> view(t, nos.get(t.getContractId()), rs.get(t.getQualityReportId()),
+                        settled.getOrDefault(t.getId(), List.of()))).toList(),
                 p.getTotalElements(), p.getNumber(), p.getSize(), netWeight);
     }
 
@@ -216,14 +222,15 @@ public class TicketService {
     TicketDtos.TicketView view(WeighbridgeTicket t) {
         String no = contracts.findById(t.getContractId()).map(Contract::getContractNo).orElse(null);
         QualityReport r = t.getQualityReportId() == null ? null : reports.findById(t.getQualityReportId()).orElse(null);
-        return view(t, no, r);
+        return view(t, no, r, unsampled.byTicket(List.of(t.getId())).getOrDefault(t.getId(), List.of()));
     }
 
-    static TicketDtos.TicketView view(WeighbridgeTicket t, String contractNo, QualityReport r) {
+    static TicketDtos.TicketView view(WeighbridgeTicket t, String contractNo, QualityReport r,
+                                      List<String> unsampledSettlementNos) {
         return new TicketDtos.TicketView(t.getId(), t.getTicketNo(), t.getContractId(), contractNo,
                 t.getSourceContractId(), t.getPlateNo(), t.getDriverName(), t.getVehicleId(), t.getDriverId(),
                 t.getGrossWeight(), t.getTareWeight(), t.getNetWeight(), t.getWeighedAt(), t.getQualityReportId(),
                 r == null ? null : r.getCalorificValue(), r == null ? null : r.getMoisture(),
-                r == null ? null : r.getStatus().label(), t.getRemark());
+                r == null ? null : r.getStatus().label(), t.getRemark(), unsampledSettlementNos);
     }
 }
