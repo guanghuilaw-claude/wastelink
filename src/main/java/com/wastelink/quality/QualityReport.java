@@ -45,4 +45,6 @@ public class QualityReport extends BaseEntity {
     private Status status;
     private Instant confirmedAt;
     private String remark;
+    /** 内容版本：关联的磅单有增减时加 1，确认时核对 */
+    private int revision;
 }

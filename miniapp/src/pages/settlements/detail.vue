@@ -144,10 +144,13 @@ function confirm() {
       if (!res.confirm) return
       busy.value = true
       try {
-        await api('POST', `/api/settlements/${id}/confirm`)
+        await api('POST', `/api/settlements/${id}/confirm?revision=${s.value.revision}`)
         uni.showToast({ title: '已确认', icon: 'success' })
         await load()
-      } catch (e) { /* 已提示 */ } finally { busy.value = false }
+      } catch (e) {
+        // 已提示；对方改过价时重新加载，让用户看到新金额
+        await load().catch(() => {})
+      } finally { busy.value = false }
     },
   })
 }

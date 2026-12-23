@@ -99,10 +99,13 @@ function act(x) {
 
 async function review(x, approve, remark) {
   try {
-    await api('POST', `/api/quality-reports/${x.id}/review`, { approve, remark })
+    await api('POST', `/api/quality-reports/${x.id}/review`, { approve, remark, revision: x.revision })
     uni.showToast({ title: approve ? '已确认' : '已退回', icon: 'success' })
     load().catch(() => {})
-  } catch (e) { /* 已提示 */ }
+  } catch (e) {
+    // 已提示；关联的磅单有变化时重新加载
+    load().catch(() => {})
+  }
 }
 
 // 报告文件需要带令牌下载，再用系统预览

@@ -168,6 +168,7 @@ public class SettlementService {
         }
         s.recalcTotals();
         s.markEditedBy(myTenantId);
+        s.setRevision(s.getRevision() + 1);
         String ticketNo = tickets.findById(i.getTicketId()).map(WeighbridgeTicket::getTicketNo).orElse("");
         log(s, myTenantId, override ? SettlementLog.Action.OVERRIDDEN : SettlementLog.Action.PRICED,
                 ticketNo + " 单价 " + plain(before.unitPrice()) + " → " + plain(i.getUnitPrice()) + " 元/吨，金额 "
@@ -187,10 +188,13 @@ public class SettlementService {
     }
 
     @Transactional
-    public SettlementDtos.SettlementView confirm(Long id, Long myTenantId) {
+    public SettlementDtos.SettlementView confirm(Long id, Long myTenantId, Integer revision) {
         Settlement s = loadPending(id, myTenantId);
         if (s.hasNegotiation()) {
             throw BizException.badRequest("还有待定价的明细（双方议定档或未抽检）未填写单价，不能确认");
+        }
+        if (revision == null || revision != s.getRevision()) {
+            throw BizException.conflict("结算单内容已有修改，请刷新核对后再确认");
         }
         if (myTenantId.equals(s.getSellerTenantId())) {
             s.setSellerConfirmed(true);
@@ -247,6 +251,7 @@ public class SettlementService {
         s.setStatus(Settlement.Status.PENDING);
         s.setSellerConfirmed(false);
         s.setBuyerConfirmed(false);
+        s.setRevision(s.getRevision() + 1);
         log(s, myTenantId, SettlementLog.Action.CHANGE_APPROVED, "结算单回到待确认，原有双方确认作废", reason);
         return view(s, myTenantId, List.of());
     }
@@ -366,7 +371,7 @@ public class SettlementService {
                 c.getName(), s.getSellerTenantId(), names.get(s.getSellerTenantId()), s.getBuyerTenantId(),
                 names.get(s.getBuyerTenantId()), s.getPeriodStart(), s.getPeriodEnd(), s.getTotalNetWeight(),
                 s.getSettledWeight(), s.getTotalAmount(), s.getStatus(), s.getStatus().label(),
-                s.isSellerConfirmed(), s.isBuyerConfirmed(), awaiting, negotiation, s.isConfirmedOnce(), change,
+                s.isSellerConfirmed(), s.isBuyerConfirmed(), awaiting, negotiation, s.isConfirmedOnce(), s.getRevision(), change,
                 s.getRemark(), s.getCreatedAt(), items, skipped);
     }
 }

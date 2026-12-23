@@ -30,12 +30,12 @@
           <td class="small wrap">${x.ticketNos.map(esc).join('、') || '—'}</td>
           <td>${App.statusTag(x.status, x.statusLabel)}</td>
           <td>${x.hasFile ? `<button class="btn sm ghost" data-file="${x.id}">查看文件</button>` : ''}
-              <button class="btn sm ghost" data-link="${x.id}">关联磅单</button>
+              ${App.isPlant || x.status !== 'CONFIRMED' ? `<button class="btn sm ghost" data-link="${x.id}">关联磅单</button>` : ''}
               ${App.isPlant && x.status === 'PENDING' ? `<button class="btn sm" data-ok="${x.id}">确认</button><button class="btn sm danger" data-no="${x.id}">退回</button>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>` : '<div class="card empty">该合同还没有检测报告</div>'}`;
     main.querySelector('#cid').onchange = e => App.go('#/reports?contractId=' + e.target.value);
     const on = (sel, fn) => main.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b.dataset[Object.keys(b.dataset)[0]]));
-    on('[data-ok]', id => review(id, true));
+    on('[data-ok]', id => review(id, true, list.find(x => String(x.id) === id).revision));
     on('[data-no]', id => review(id, false));
     on('[data-file]', openFile);
     on('[data-link]', id => linkDialog(cid, id));
@@ -43,11 +43,12 @@
     if (up) up.onclick = () => uploadDialog(cid);
   };
 
-  async function review(id, approve) {
+  async function review(id, approve, revision) {
     const remark = approve ? null : await WL.ask('退回检测报告', '退回原因（对方会看到）', { required: true, confirmText: '退回' });
     if (!approve && remark === null) return;
-    await api('POST', `/api/quality-reports/${id}/review`, { approve, remark });
-    toast(approve ? '已确认' : '已退回'); App.route();
+    // 带上页面上看到的版本；关联的磅单有变化则会被拒绝，刷新后重新核对
+    try { await api('POST', `/api/quality-reports/${id}/review`, { approve, remark, revision }); toast(approve ? '已确认' : '已退回'); } catch { /* 已提示 */ }
+    App.route();
   }
 
   async function openFile(id) {
@@ -198,7 +199,11 @@
       if (reason === null) return;
       await api('POST', `/api/settlements/${id}/change-request/reject`, { reason }); toast('已回复，结算单保持已确认'); App.route();
     };
-    if (q('#ok')) q('#ok').onclick = async () => { await api('POST', `/api/settlements/${id}/confirm`); toast('已确认'); App.route(); };
+    if (q('#ok')) q('#ok').onclick = async () => {
+      // 带上页面上看到的版本；对方改过价则会被拒绝，刷新后重新核对
+      try { await api('POST', `/api/settlements/${id}/confirm?revision=${s.revision}`); toast('已确认'); } catch { /* 已提示 */ }
+      App.route();
+    };
     if (q('#cancel')) q('#cancel').onclick = () => App.confirmDo('作废这张结算单？', '作废后其中的地磅单可以重新结算。', '作废', async () => {
       await api('POST', `/api/settlements/${id}/cancel`); toast('已作废'); App.route();
     });

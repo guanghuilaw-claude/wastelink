@@ -52,6 +52,8 @@ public class Settlement extends BaseEntity {
     private String remark;
     /** 曾经双方确认过：之后只能走修改申请，不能作废 */
     private boolean confirmedOnce;
+    /** 内容版本：改价、同意修改时加 1，确认时核对 */
+    private int revision;
     private Long changeRequestedByTenantId;
     private String changeReason;
     private java.time.Instant changeRequestedAt;

@@ -51,9 +51,10 @@ public class SettlementController {
     }
 
     @PostMapping("/{id}/confirm")
-    public ApiResponse<SettlementDtos.SettlementView> confirm(@PathVariable Long id) {
+    public ApiResponse<SettlementDtos.SettlementView> confirm(@PathVariable Long id,
+                                                              @RequestParam(required = false) Integer revision) {
         requireManager();
-        return ApiResponse.ok(service.confirm(id, SecurityUtils.tenantId()));
+        return ApiResponse.ok(service.confirm(id, SecurityUtils.tenantId(), revision));
     }
 
     @PostMapping("/{id}/cancel")

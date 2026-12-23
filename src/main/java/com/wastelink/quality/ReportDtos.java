@@ -33,12 +33,13 @@ public final class ReportDtos {
     public record LinkRequest(@NotNull Set<Long> ticketIds) {
     }
 
-    public record ReviewRequest(boolean approve, @Size(max = 500) String remark) {
+    /** revision：确认时须带上页面上看到的版本；退回不需要 */
+    public record ReviewRequest(boolean approve, @Size(max = 500) String remark, Integer revision) {
     }
 
     public record ReportView(Long id, String reportNo, Long contractId, Long uploadedByTenantId, String labName,
                              LocalDate sampledOn, LocalDate reportedOn, Integer calorificValue, BigDecimal moisture,
                              String fileName, boolean hasFile, QualityReport.Status status, String statusLabel,
-                             Instant confirmedAt, String remark, List<String> ticketNos, Instant createdAt) {
+                             Instant confirmedAt, String remark, List<String> ticketNos, int revision, Instant createdAt) {
     }
 }

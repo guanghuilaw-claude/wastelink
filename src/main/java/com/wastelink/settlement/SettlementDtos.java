@@ -55,7 +55,7 @@ public final class SettlementDtos {
                                  LocalDate periodStart, LocalDate periodEnd, BigDecimal totalNetWeight,
                                  BigDecimal settledWeight, BigDecimal totalAmount, Settlement.Status status,
                                  String statusLabel, boolean sellerConfirmed, boolean buyerConfirmed,
-                                 boolean awaitingMyConfirmation, int negotiationCount, boolean confirmedOnce,
+                                 boolean awaitingMyConfirmation, int negotiationCount, boolean confirmedOnce, int revision,
                                  ChangeRequest changeRequest, String remark,
                                  Instant createdAt, List<ItemView> items, List<Skipped> skipped) {
     }

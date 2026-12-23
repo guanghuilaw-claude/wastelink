@@ -94,6 +94,18 @@ class BusinessFlowIT {
                         Integer.class, id));
     }
 
+    MockHttpServletRequestBuilder confirmSettlement(long id) {
+        return post("/api/settlements/" + id + "/confirm")
+                .param("revision", "" + jdbc.queryForObject("SELECT revision FROM settlement WHERE id = ?",
+                        Integer.class, id));
+    }
+
+    /** 按检测报告当前版本确认 */
+    Map<String, Object> approval(long reportId) {
+        return Map.of("approve", true, "revision",
+                jdbc.queryForObject("SELECT revision FROM quality_report WHERE id = ?", Integer.class, reportId));
+    }
+
     // ---------- flow ----------
 
     @Test
@@ -330,7 +342,7 @@ class BusinessFlowIT {
         assertThat(s.get("skipped")).hasSize(2);
         ok(post("/api/settlements/" + s.get("id").asLong() + "/cancel"), plant, null);
 
-        assertThat(ok(post("/api/quality-reports/" + r2Id + "/review"), plant, Map.of("approve", true))
+        assertThat(ok(post("/api/quality-reports/" + r2Id + "/review"), plant, approval(r2Id))
                 .get("status").asText()).isEqualTo("CONFIRMED");
     }
 
@@ -354,7 +366,7 @@ class BusinessFlowIT {
         // 已结算的地磅单不能修改
         call(put("/api/tickets/" + t1), plant, ticket("BD-001", 31, 10, "2026-12-10T08:30:00"), 400);
 
-        call(post("/api/settlements/" + supplySettlement + "/confirm"), plant, null, 400);
+        call(confirmSettlement(supplySettlement), plant, null, 400);
         for (String no : new String[]{"BD-002", "BD-003"}) {
             s = ok(put("/api/settlements/" + supplySettlement + "/items/" + find(s, no).get("id").asLong() + "/price"),
                     chain, Map.of("basePrice", 100));
@@ -369,7 +381,7 @@ class BusinessFlowIT {
         try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
             java.util.concurrent.Callable<Integer> confirm = () -> {
                 barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
-                return mvc.perform(post(url + "/confirm").header("Authorization", "Bearer " + plant))
+                return mvc.perform(confirmSettlement(supplySettlement).header("Authorization", "Bearer " + plant))
                         .andReturn().getResponse().getStatus();
             };
             var first = pool.submit(confirm);
@@ -406,7 +418,7 @@ class BusinessFlowIT {
                 "periodStart", "2026-12-01", "periodEnd", "2026-12-31"));
         // 收购价 20 元/吨，含水率 47% 降 10% → 18 × 20 吨 = 360
         assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("360.00");
-        ok(post("/api/settlements/" + s.get("id").asLong() + "/confirm"), chain, null);
+        ok(confirmSettlement(s.get("id").asLong()), chain, null);
 
         // 焚烧厂看不到收购结算单
         call(get("/api/settlements/" + s.get("id").asLong()), plant, null, 404);
@@ -533,7 +545,7 @@ class BusinessFlowIT {
         assertThat(un.get("result").asText()).isEqualTo("PRICED");
         assertThat(un.get("unitPrice").decimalValue()).isEqualByComparingTo("45.00");
         assertThat(s.get("totalAmount").decimalValue()).isEqualByComparingTo("1650.00");   // 60 × 20 + 45 × 10
-        ok(post("/api/settlements/" + s.get("id").asLong() + "/confirm"), plant, null);
+        ok(confirmSettlement(s.get("id").asLong()), plant, null);
 
         // 焚烧厂不能和焚烧厂签
         JsonNode other = registerApproved("plant2", "另一家焚烧厂", "INCINERATOR", "91330000000000009P");
@@ -585,7 +597,7 @@ class BusinessFlowIT {
         assertThat(call(confirmContract(legacy), plant, null, 400).get("message").asText())
                 .contains("合格单价");
         ok(post("/api/contracts/" + legacy + "/terminate"), chain, null);
-        ok(post("/api/settlements/" + id + "/confirm"), chain, null);
+        ok(confirmSettlement(id), chain, null);
         assertThat(ok(get("/api/settlements/" + id), plant, null).get("status").asText()).isEqualTo("CONFIRMED");
         assertThat(a).isPositive();
     }
@@ -628,7 +640,7 @@ class BusinessFlowIT {
         call(put(item), plant, Map.of("basePrice", 71, "reason", "  "), 400);
         assertThat(find(ok(get(base), plant, null), "BD-001").get("basePrice").decimalValue())
                 .isEqualByComparingTo("70.00");
-        s = ok(post(base + "/confirm"), chain, null);
+        s = ok(confirmSettlement(supplySettlement), chain, null);
         assertThat(s.get("status").asText()).isEqualTo("CONFIRMED");
 
         // 操作记录：合同双方可看，按顺序完整记录；对方以外的企业看不到
@@ -973,6 +985,46 @@ class BusinessFlowIT {
             assertThat(o.get("netWeight").decimalValue()).isEqualByComparingTo("20");
             assertThat(o.get("unsettledTicketCount").asInt()).isEqualTo(1);
         }
+    }
+
+    @Test
+    @Order(22)
+    void 已确认报告只能由焚烧厂加车次_确认须核对版本() throws Exception {
+        long sc = newContract(plantId);
+        ok(confirmContract(sc), plant, null);
+        long a = newTicket(sc, "RV-A", "2026-07-01");
+        long b = newTicket(sc, "RV-B", "2026-07-01");
+
+        // 卖方上传、挂 A 车；焚烧厂打开页面（版本记为 seen）后，卖方又把 B 车挂上去
+        JsonNode r = ok(multipart("/api/quality-reports").file(reportData(Map.of("reportNo", "RV-1", "contractId", sc,
+                "labName", "检测中心", "reportedOn", "2026-07-02", "calorificValue", 4500, "moisture", 30,
+                "ticketIds", new long[]{a}))), chain, null);
+        long id = r.get("id").asLong();
+        int seen = r.get("revision").asInt();
+        ok(post("/api/quality-reports/" + id + "/tickets"), chain, Map.of("ticketIds", new long[]{b}));
+        call(post("/api/quality-reports/" + id + "/review"), plant, Map.of("approve", true, "revision", seen), 409);
+        call(post("/api/quality-reports/" + id + "/review"), plant, Map.of("approve", true), 409);
+        ok(post("/api/quality-reports/" + id + "/review"), plant, approval(id));
+
+        // 确认后卖方不能再往上挂车次，焚烧厂可以
+        long c = newTicket(sc, "RV-C", "2026-07-01");
+        JsonNode denied = call(post("/api/quality-reports/" + id + "/tickets"), chain,
+                Map.of("ticketIds", new long[]{c}), 400);
+        assertThat(denied.get("message").asText()).contains("只能由焚烧厂关联");
+        ok(post("/api/quality-reports/" + id + "/tickets"), plant, Map.of("ticketIds", new long[]{c}));
+
+        // 结算单：焚烧厂页面停在旧金额时点确认，卖方已改价 → 拒绝
+        JsonNode s = ok(post("/api/settlements"), chain, Map.of("contractId", sc,
+                "periodStart", "2026-07-01", "periodEnd", "2026-07-01"));
+        long sid = s.get("id").asLong();
+        int old = s.get("revision").asInt();
+        long item = s.at("/items/0/id").asLong();
+        ok(put("/api/settlements/" + sid + "/items/" + item + "/price"), chain,
+                Map.of("basePrice", 150, "reason", "协商调整"));
+        call(post("/api/settlements/" + sid + "/confirm").param("revision", "" + old), plant, null, 409);
+        call(post("/api/settlements/" + sid + "/confirm"), plant, null, 409);
+        assertThat(ok(get("/api/settlements/" + sid), plant, null).get("status").asText()).isEqualTo("PENDING");
+        assertThat(ok(confirmSettlement(sid), plant, null).get("status").asText()).isEqualTo("CONFIRMED");
     }
 
     String bindTicketFor(String code) throws Exception {
