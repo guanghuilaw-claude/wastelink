@@ -62,7 +62,8 @@ public class StatsController {
                            bool_or(NOT EXISTS (SELECT 1 FROM settlement_item si
                                WHERE si.ticket_id = t.id AND si.contract_id = c.id AND si.active)) AS unsettled
                     FROM weighbridge_ticket t
-                    JOIN contract c ON c.id = t.contract_id OR c.id = t.source_contract_id
+                    JOIN ticket_contract tc ON tc.ticket_id = t.id
+                    JOIN contract c ON c.id = tc.contract_id
                     WHERE (c.seller_tenant_id = ? OR c.buyer_tenant_id = ?)
                       AND t.weighed_at >= ? AND t.weighed_at < ?
                 """ + scope + """

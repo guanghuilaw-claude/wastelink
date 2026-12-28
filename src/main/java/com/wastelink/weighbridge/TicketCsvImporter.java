@@ -41,8 +41,11 @@ public class TicketCsvImporter {
     private final TicketService service;
     private final WeighbridgeTicketRepository tickets;
     private final Validator validator;
+    private final TicketChain chain;
 
-    public TicketCsvImporter(TicketService service, WeighbridgeTicketRepository tickets, Validator validator) {
+    public TicketCsvImporter(TicketService service, WeighbridgeTicketRepository tickets, Validator validator,
+                             TicketChain chain) {
+        this.chain = chain;
         this.service = service;
         this.tickets = tickets;
         this.validator = validator;
@@ -97,6 +100,7 @@ public class TicketCsvImporter {
             throw BizException.badRequest("文件中没有数据行");
         }
         tickets.saveAll(ok);
+        ok.forEach(t -> chain.applyDefaults(t, c));
         return new TicketDtos.ImportResult(ok.size(), List.of());
     }
 

@@ -93,14 +93,14 @@
     App.bindPager(main, r);
   };
 
-  const COUNTERPARTY_TYPES = { SUPPLIER: ['SUPPLY_CHAIN', 'INCINERATOR'], SUPPLY_CHAIN: ['SUPPLIER', 'INCINERATOR'], INCINERATOR: ['SUPPLY_CHAIN', 'SUPPLIER'] };
+  const COUNTERPARTY_TYPES = { SUPPLIER: ['SUPPLY_CHAIN', 'INCINERATOR'], SUPPLY_CHAIN: ['SUPPLIER', 'SUPPLY_CHAIN', 'INCINERATOR'], INCINERATOR: ['SUPPLY_CHAIN', 'SUPPLIER'] };
 
   const numOrNull = v => (v === '' || v == null ? null : +v);
 
   async function contractNew(main) {
     const types = COUNTERPARTY_TYPES[App.T];
     const lists = await Promise.all(types.map(t => api('GET', '/api/tenants/directory?type=' + t)));
-    const parties = lists.flat();
+    const parties = lists.flat().filter(p => p.id !== App.acc.tenantId);
     const tpl = await api('GET', '/api/pricing/default-template');
     main.innerHTML = `
       <div class="page-head"><h2>新建合同</h2><a href="#/contracts">返回列表</a></div>
@@ -108,6 +108,8 @@
         <div class="grid">
           <label><span>合同对方 *</span><select name="counterpartyTenantId" required><option value="">请选择</option>
             ${parties.map(p => `<option value="${p.id}" data-type="${p.type}">${esc(p.name)}（${esc(p.typeLabel)}）</option>`).join('')}</select></label>
+          <label id="side" hidden><span>本企业是 *</span><select name="mySide" disabled required><option value="">请选择</option>
+            <option value="BUYER">买料方（向对方买）</option><option value="SELLER">卖料方（卖给对方）</option></select></label>
           <label><span>合同名称 *</span><input name="name" required maxlength="200"></label>
           <label><span>固废品类 *</span><input name="wasteType" required maxlength="100" value="造纸污泥"></label>
           <label><span>开始日期 *</span><input type="date" name="startDate" required value="${today()}"></label>
@@ -126,7 +128,10 @@
     function loadTpl() {
       const opt = f.counterpartyTenantId.selectedOptions[0];
       const t = opt && opt.dataset.type;
-      const purchase = (App.T === 'SUPPLY_CHAIN' && t === 'SUPPLIER') || (App.T === 'SUPPLIER' && t === 'SUPPLY_CHAIN');
+      const purchase = !!t && !App.isPlant && t !== 'INCINERATOR';
+      // 两家都是供应链服务企业时，企业类型定不了买卖方向，要选
+      const bothChain = App.T === 'SUPPLY_CHAIN' && t === 'SUPPLY_CHAIN';
+      main.querySelector('#side').hidden = f.mySide.disabled = !bothChain;
       main.querySelector('#tplHint').textContent = purchase
         ? '收购价暂不设平台默认值，请与对方商定后填写各档单价。'
         : '已带入平台默认供货价，可按双方约定修改。';
@@ -177,6 +182,11 @@
           <span class="muted small" style="display:block">检测为抽检：没有检测报告（或报告被退回）的车次视为合格，按合格单价计价，不拒收、不扣含水率。</span></p>
         ${editable ? '<p style="margin-top:12px"><button class="btn">保存修改</button></p>' : ''}
       </form>
+      ${App.T === 'SUPPLY_CHAIN' && c.mySide === 'SELLER' ? `<div class="card"><div class="row between"><h3>默认上游合同</h3>
+        ${App.isManager && c.status !== 'TERMINATED' ? '<button class="btn sm ghost" id="upstream">设置</button>' : ''}</div>
+        <p>${upstreamText(c.defaultUpstream)}</p>
+        <p class="muted small">卖给${esc(c.buyer.name)}的料是向谁买的。设置后，新到的车次自动关联到这份收购合同；已有车次不变。对方看不到这项设置。</p>
+      </div>` : ''}
       <div class="card"><div class="row between"><h3>车辆与司机</h3>
         ${App.isCarrier && c.status !== 'TERMINATED' ? '<button class="btn sm ghost" id="fleet">设置本企业车辆司机</button>' : ''}</div>
         <p><span class="muted">车辆：</span>${c.vehicles.map(v => esc(v.label)).join('、') || '—'}</p>
@@ -209,6 +219,7 @@
       await api('POST', `/api/contracts/${id}/terminate`); toast('合同已终止'); App.route();
     });
     if (btn('#fleet')) btn('#fleet').onclick = () => fleetDialog(c);
+    if (btn('#upstream')) btn('#upstream').onclick = () => upstreamDialog(c);
     if (btn('#members')) btn('#members').onclick = async () => {
       const ms = await api('GET', `/api/contracts/${id}/members`);
       App.modal('分配本企业经办人', ms.length
@@ -221,6 +232,27 @@
           toast('已保存'); App.route();
         }, '保存');
     };
+  }
+
+  const upstreamText = u => !u ? '<span class="muted">未设置，车次需逐张关联</span>'
+    : u.contractNo ? `${esc(u.contractNo)} ${esc(u.name)}（${esc(u.sellerName)}）${u.statusLabel === '生效中' ? '' : `<span class="muted"> · ${esc(u.statusLabel)}，不再自动关联</span>`}`
+      : '已设置 <span class="muted">（该合同没有分配给你）</span>';
+
+  // 本企业买料、生效中的收购合同
+  const buying = list => list.filter(c => c.type === 'PURCHASE' && c.mySide === 'BUYER' && c.status === 'ACTIVE');
+  const buyingLabel = c => c.contractNo + ' ' + c.name + '（' + c.sellerName + '）';
+
+  async function upstreamDialog(c) {
+    const list = buying(await App.contractOptions()).filter(x => x.sellerName !== c.buyer.name);
+    App.modal('设置默认上游合同', `
+      <label><span>收购合同</span><select name="contractId"><option value="">不设置</option>
+        ${App.options(list, 'id', buyingLabel, c.defaultUpstream && c.defaultUpstream.contractId)}</select></label>
+      <p class="hint">只影响之后新到的车次。过磅日期不在收购合同有效期内的不会自动关联。</p>`,
+      async form => {
+        const v = form.contractId.value;
+        await api('PUT', `/api/contracts/${c.id}/default-upstream`, { contractId: v ? +v : null });
+        toast('已保存'); App.route();
+      });
   }
 
   async function fleetDialog(c) {
@@ -263,12 +295,13 @@
       ${page.items.length ? `<div class="table-wrap"><table>
         <thead><tr><th>磅单号</th><th>合同</th><th>车牌</th><th>司机</th><th class="num">毛重</th><th class="num">皮重</th><th class="num">净重（吨）</th><th>过磅时间</th><th>热值 / 含水率</th><th></th></tr></thead>
         <tbody>${page.items.map(t => `<tr>
-          <td>${esc(t.ticketNo)}</td><td>${esc(t.contractNo)}</td><td>${esc(t.plateNo)}</td><td>${esc(t.driverName)}</td>
+          <td>${esc(t.ticketNo)}</td>
+          <td>${esc(t.contractNo)}${App.T === 'SUPPLY_CHAIN' && t.sourceContractId ? `<span class="muted small" style="display:block">上游 ${esc(t.sourceContractNo) || '已关联'}</span>` : ''}</td><td>${esc(t.plateNo)}</td><td>${esc(t.driverName)}</td>
           <td class="num">${ton(t.grossWeight)}</td><td class="num">${ton(t.tareWeight)}</td><td class="num"><b>${ton(t.netWeight)}</b></td>
           <td>${dt(t.weighedAt)}</td>
           <td>${t.qualityReportId ? `${esc(t.calorificValue)} 大卡 / ${esc(t.moisture)}%<br><span class="tag ${t.reportStatus === '已确认' ? 'ok' : 'warn'}">${esc(t.reportStatus)}</span>` : '<span class="muted small">未抽检</span>'}</td>
           <td>${App.isPlant ? `<button class="btn sm ghost" data-edit="${t.id}">修改</button><button class="btn sm danger" data-del="${t.id}">删除</button>` : ''}
-              ${App.T === 'SUPPLY_CHAIN' ? `<button class="btn sm ghost" data-src="${t.id}">${t.sourceContractId ? '改' : ''}关联收购合同</button>` : ''}</td>
+              ${App.T === 'SUPPLY_CHAIN' && t.contractId ? `<button class="btn sm ghost" data-src="${t.id}">${t.sourceContractId ? '改上游' : '关联上游'}</button>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>` : '<div class="card empty">没有符合条件的地磅单</div>'}
       ${WL.pager(page)}`;
     App.bindPager(main, r);
@@ -284,13 +317,14 @@
       on('[data-del]', b => App.confirmDo('删除这张地磅单？', '删除后不能恢复。', '删除', async () => { await api('DELETE', '/api/tickets/' + b.dataset.del); toast('已删除'); App.route(); }));
     }
     if (App.T === 'SUPPLY_CHAIN') {
-      const purchase = contracts.filter(c => c.type === 'PURCHASE' && c.status === 'ACTIVE');
+      const purchase = buying(contracts);
       on('[data-src]', b => {
         const t = byId[b.dataset.src];
-        App.modal('关联收购合同（用于与供应端结算）', `
+        App.modal('关联上游合同（用于与上游结算）', `
           <p class="muted">磅单 ${esc(t.ticketNo)}，净重 ${ton(t.netWeight)} 吨</p>
           <label><span>收购合同</span><select name="sourceContractId"><option value="">不关联</option>
-            ${App.options(purchase, 'id', c => c.contractNo + ' ' + c.name + '（' + c.sellerName + '）', t.sourceContractId)}</select></label>`,
+            ${App.options(purchase, 'id', buyingLabel, t.sourceContractId)}</select></label>
+          ${t.sourceContractId && !purchase.some(c => c.id === t.sourceContractId) ? `<p class="hint">现在关联的是 ${esc(t.sourceContractNo) || '一份没有分配给你的合同'}，不在可选列表里；保存会改掉它。</p>` : ''}`,
           async form => {
             const v = form.sourceContractId.value;
             await api('PUT', `/api/tickets/${t.id}/source-contract`, { sourceContractId: v ? +v : null });

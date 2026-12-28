@@ -32,7 +32,12 @@ public final class TicketDtos {
     public record SourceContractRequest(Long sourceContractId) {
     }
 
-    public record TicketView(Long id, String ticketNo, Long contractId, String contractNo, Long sourceContractId,
+    /**
+     * 只含本企业这一层的合同：contractId 是本企业卖料（焚烧厂为收料）的合同，sourceContractId 是本企业买料的合同。
+     * 没有分配给当前账号的合同不给编号。
+     */
+    public record TicketView(Long id, String ticketNo, Long contractId, String contractNo,
+                             Long sourceContractId, String sourceContractNo,
                              String plateNo, String driverName, Long vehicleId, Long driverId,
                              BigDecimal grossWeight, BigDecimal tareWeight, BigDecimal netWeight, Instant weighedAt,
                              Long qualityReportId, Integer calorificValue, BigDecimal moisture, String reportStatus,

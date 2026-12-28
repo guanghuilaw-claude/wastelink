@@ -24,6 +24,7 @@ public final class ContractDtos {
     /**
      * 新建合同。rules 不传时：供货合同带入平台默认价格模板；收购合同带入模板的档位结构和含水率规则，但单价留空由双方填写。
      * qualifiedPrice：合格单价，必填。检测为抽检，未抽检车次视为合格，按此单价计价、不扣含水率（需求 6.5）。
+     * mySide：双方都是供应链服务企业时必填，本企业是卖料（SELLER）还是买料（BUYER）；其他组合由企业类型决定。
      */
     public record CreateRequest(
             @NotNull(message = "请选择合同对方") Long counterpartyTenantId,
@@ -34,7 +35,19 @@ public final class ContractDtos {
             @Valid PricingRules rules,
             @NotNull(message = QUALIFIED_PRICE_REQUIRED)
             @DecimalMin(value = "0", message = "合格单价不能为负数") BigDecimal qualifiedPrice,
-            @Size(max = 1000) String remark) {
+            @Size(max = 1000) String remark,
+            Side mySide) {
+    }
+
+    public enum Side { SELLER, BUYER }
+
+    /** contractId 传 null 表示取消 */
+    public record DefaultUpstreamRequest(Long contractId) {
+    }
+
+    /** 默认上游合同。没有分配给当前账号时只有 contractId。 */
+    public record DefaultUpstream(Long contractId, String contractNo, String name, String sellerName,
+                                  String statusLabel) {
     }
 
     public record UpdateRequest(
@@ -73,12 +86,12 @@ public final class ContractDtos {
                                List<PriceTier> tiers, BigDecimal moistureThreshold,
                                BigDecimal moistureDeductionRate, BigDecimal moistureRejectThreshold,
                                BigDecimal qualifiedPrice, int termsVersion, List<FleetItem> vehicles, List<FleetItem> drivers,
-                               List<String> assignees, String remark, Instant createdAt, Instant updatedAt) {
+                               List<String> assignees, String remark, DefaultUpstream defaultUpstream, Instant createdAt, Instant updatedAt) {
     }
 
     public record ContractSummary(Long id, String contractNo, String name, Contract.Type type, String typeLabel,
                                   String wasteType, LocalDate startDate, LocalDate endDate, Contract.Status status,
-                                  String statusLabel, String sellerName, String buyerName,
+                                  String statusLabel, String sellerName, String buyerName, String mySide,
                                   boolean awaitingMyConfirmation) {
     }
 }

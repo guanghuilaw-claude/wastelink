@@ -1069,6 +1069,7 @@ class BusinessFlowIT {
         JsonNode moved = ok(put("/api/tickets/" + in), plant, Map.of("ticketNo", "VP-1", "contractId", sc,
                 "plateNo", "浙A00001", "grossWeight", 30, "tareWeight", 10, "weighedAt", "2026-04-11T08:00:00"));
         assertThat(moved.get("sourceContractId").isNull()).isTrue();
+        assertThat(ticketSeenBy(chain, in).get("sourceContractId").isNull()).isTrue();
 
         JsonNode page = ok(get("/api/tickets").param("contractId", "" + sc).param("size", "1"), plant, null);
         assertThat(page.get("items").size()).isEqualTo(1);
@@ -1215,6 +1216,238 @@ class BusinessFlowIT {
             }
         }
         return null;
+    }
+
+    // ---------- 多级供应链：供应端 Y → C → B → A（chain）→ 焚烧厂 P ----------
+
+    String scmB, scmC;
+    long scmBId, scmCId;
+
+    @Test
+    @Order(29)
+    void 三家供应链企业嵌套_逐层关联结算_各看各的合同() throws Exception {
+        JsonNode b = registerApproved("scmb", "供应链B", "SUPPLY_CHAIN", "91330000000000029B");
+        JsonNode c = registerApproved("scmc", "供应链C", "SUPPLY_CHAIN", "91330000000000029C");
+        scmB = b.get("token").asText();
+        scmC = c.get("token").asText();
+        scmBId = ok(get("/api/tenants/me"), scmB, null).get("id").asLong();
+        scmCId = ok(get("/api/tenants/me"), scmC, null).get("id").asLong();
+
+        // 两家都是供应链企业，必须说明谁卖谁买；不能和自己签
+        Map<String, Object> body = new java.util.HashMap<>(contractBody(scmBId, 58, "2026-01-01", "2027-12-31"));
+        assertThat(call(post("/api/contracts"), chain, body, 400).get("message").asText()).contains("买料还是卖料");
+        body.put("counterpartyTenantId", chainId);
+        call(post("/api/contracts"), chain, body, 400);
+
+        long ap = signed(chain, plant, contractBody(plantId, 60, "2026-01-01", "2027-12-31"), null);
+        long ba = signed(chain, scmB, contractBody(scmBId, 58, "2026-01-01", "2027-12-31"), "BUYER");
+        long cb = signed(scmC, scmB, contractBody(scmBId, 55, "2026-01-01", "2027-12-31"), "SELLER");
+        long yc = signed(scmC, supplier, contractBody(supplierId, 52, "2026-01-01", "2027-12-31"), null);
+        JsonNode v = ok(get("/api/contracts/" + ba), scmB, null);
+        assertThat(v.get("mySide").asText()).isEqualTo("SELLER");
+        assertThat(v.get("type").asText()).isEqualTo("PURCHASE");
+
+        long t = truck(ap, "CH-1", "2026-11-02");
+        // 还没轮到 B：链还没挂到它这层，看不到也不能关联
+        call(put("/api/tickets/" + t + "/source-contract"), scmB, Map.of("sourceContractId", cb), 404);
+        ok(put("/api/tickets/" + t + "/source-contract"), chain, Map.of("sourceContractId", ba));
+        ok(put("/api/tickets/" + t + "/source-contract"), scmB, Map.of("sourceContractId", cb));
+        // 不能成环：C 不能再向链上的 A 买
+        long ac = signed(scmC, chain, contractBody(chainId, 50, "2026-01-01", "2027-12-31"), "BUYER");
+        assertThat(call(put("/api/tickets/" + t + "/source-contract"), scmC, Map.of("sourceContractId", ac), 400)
+                .get("message").asText()).contains("已经在这一车的买卖链里");
+        ok(put("/api/tickets/" + t + "/source-contract"), scmC, Map.of("sourceContractId", yc));
+
+        // 各家只看到自己这层的合同，合同筛选也不能拿别家的合同来试
+        assertSees(plant, t, ap, null);
+        assertSees(chain, t, ap, ba);
+        assertSees(scmB, t, ba, cb);
+        assertSees(scmC, t, cb, yc);
+        assertSees(supplier, t, yc, null);
+        for (long other : new long[]{ap, ba, cb}) {
+            assertThat(ok(get("/api/tickets").param("contractId", "" + other), supplier, null).get("total").asInt()).isZero();
+            call(get("/api/contracts/" + other), supplier, null, 404);
+        }
+        call(get("/api/contracts/" + ap), scmB, null, 404);
+
+        // 每层按自己的单价结算，重量都是焚烧厂过磅净重 30 吨
+        assertThat(settle(yc, supplier)).isEqualByComparingTo("1560");
+        assertThat(settle(cb, scmC)).isEqualByComparingTo("1650");
+        assertThat(settle(ba, scmB)).isEqualByComparingTo("1740");
+        assertThat(settle(ap, chain)).isEqualByComparingTo("1800");
+        for (String token : List.of(plant, chain, scmB, scmC, supplier)) {
+            JsonNode o = ok(get("/api/stats/overview?from=2026-11-02&to=2026-11-02"), token, null);
+            assertThat(o.get("ticketCount").asInt()).isEqualTo(1);
+            assertThat(o.get("netWeight").decimalValue()).isEqualByComparingTo("30");
+        }
+        JsonNode mid = ok(get("/api/stats/overview?from=2026-11-01&to=2026-11-30"), scmB, null);
+        assertThat(mid.get("receivable").decimalValue()).isEqualByComparingTo("1740");
+        assertThat(mid.get("payable").decimalValue()).isEqualByComparingTo("1650");
+
+        // 已结算的不能改
+        assertThat(call(put("/api/tickets/" + t + "/source-contract"), scmC, java.util.Collections.singletonMap(
+                "sourceContractId", null), 400).get("message").asText()).contains("已在收购合同下结算");
+    }
+
+    @Test
+    @Order(30)
+    void 多级供应链_检测报告按层计价_上游只看到自己的车次_先上游后下游取消() throws Exception {
+        long ap = signed(chain, plant, contractBody(plantId, 60, "2026-01-01", "2027-12-31"), null);
+        long ba = signed(chain, scmB, contractBody(scmBId, 58, "2026-01-01", "2027-12-31"), "BUYER");
+        long cb = signed(scmC, scmB, contractBody(scmBId, 55, "2026-01-01", "2027-12-31"), "SELLER");
+        long t = truck(ap, "CR-1", "2026-11-03"), other = truck(ap, "CR-2", "2026-11-03");
+        ok(put("/api/tickets/" + t + "/source-contract"), chain, Map.of("sourceContractId", ba));
+        ok(put("/api/tickets/" + t + "/source-contract"), scmB, Map.of("sourceContractId", cb));
+        long rid = ok(multipart("/api/quality-reports").file(reportData(Map.of("reportNo", "CR-R", "contractId", ap,
+                "labName", "检测中心", "reportedOn", "2026-11-04", "calorificValue", 2000, "moisture", 30,
+                "ticketIds", new long[]{t, other}))), plant, null).get("id").asLong();
+
+        for (String token : List.of(scmB, scmC)) {
+            JsonNode r = ok(get("/api/quality-reports/" + rid), token, null);
+            assertThat(r.get("ticketNos")).extracting(JsonNode::asText).containsExactly("CR-1");
+            assertThat(r.get("contractId").isNull()).isTrue();
+        }
+        assertThat(ok(get("/api/quality-reports/" + rid), chain, null).get("ticketNos")).hasSize(2);
+        call(get("/api/quality-reports/" + rid), supplier, null, 404);
+        // 热值 2000 拒收：各层都不计价
+        assertThat(settle(cb, scmC)).isEqualByComparingTo("0");
+
+        // C 那层已结算，B 不能改；A 要改须 B 先取消
+        assertThat(call(put("/api/tickets/" + t + "/source-contract"), chain, java.util.Collections.singletonMap(
+                "sourceContractId", null), 400).get("message").asText()).contains("须由上游先取消");
+        call(put("/api/tickets/" + t + "/source-contract"), scmB, java.util.Collections.singletonMap(
+                "sourceContractId", null), 400);
+    }
+
+    @Test
+    @Order(31)
+    void 默认上游_新车次逐层自动关联_改日期改合同后重算() throws Exception {
+        long ap = signed(chain, plant, contractBody(plantId, 60, "2026-01-01", "2027-12-31"), null);
+        long ap2 = signed(chain, plant, contractBody(plantId, 61, "2026-01-01", "2027-12-31"), null);
+        long ba = signed(chain, scmB, contractBody(scmBId, 58, "2026-01-01", "2026-11-30"), "BUYER");
+        long cb = signed(scmC, scmB, contractBody(scmBId, 55, "2026-01-01", "2027-12-31"), "SELLER");
+        long ab = signed(chain, scmB, contractBody(scmBId, 30, "2026-01-01", "2027-12-31"), "SELLER");
+
+        // 只有卖方能设，只能选自己买料的合同；不能向买方买了又卖回去
+        call(put("/api/contracts/" + ap + "/default-upstream"), plant, Map.of("contractId", ba), 403);
+        call(put("/api/contracts/" + ba + "/default-upstream"), chain, Map.of("contractId", ba), 400);
+        call(put("/api/contracts/" + ap + "/default-upstream"), chain, Map.of("contractId", cb), 404);
+        call(put("/api/contracts/" + ab + "/default-upstream"), chain, Map.of("contractId", ba), 400);
+        assertThat(ok(put("/api/contracts/" + ap + "/default-upstream"), chain, Map.of("contractId", ba))
+                .at("/defaultUpstream/contractId").asLong()).isEqualTo(ba);
+        ok(put("/api/contracts/" + ba + "/default-upstream"), scmB, Map.of("contractId", cb));
+        // 买方看不到
+        assertThat(ok(get("/api/contracts/" + ap), plant, null).get("defaultUpstream").isNull()).isTrue();
+        assertThat(ok(get("/api/contracts/" + ba), chain, null).get("defaultUpstream").isNull()).isTrue();
+
+        long t = truck(ap, "DU-1", "2026-11-05");
+        assertSees(chain, t, ap, ba);
+        assertSees(scmB, t, ba, cb);
+        assertSees(scmC, t, cb, null);
+        ok(multipart("/api/tickets/import").file(csv("磅单号,车牌号,司机,毛重,皮重,过磅时间,备注\n"
+                + "DU-2,浙A00001,张师傅,30,10,2026-11-05 08:00,\nDU-3,浙A00001,张师傅,30,10,2026-12-05 08:00,\n"))
+                .param("contractId", "" + ap), plant, null);
+        long in = ticketId("DU-2"), out = ticketId("DU-3");
+        assertSees(scmC, in, cb, null);
+        assertSees(chain, out, ap, null);   // 过了 A-B 合同有效期，不自动关联
+        assertThat(ticketSeenBy(scmB, out)).isNull();
+
+        // 日期改到 A-B 合同期外：这一层断开，更上游的也解除；改回来又自动关联
+        ok(put("/api/tickets/" + t), plant, truckBody(ap, "DU-1", "2026-12-06"));
+        assertSees(chain, t, ap, null);
+        assertThat(ticketSeenBy(scmB, t)).isNull();
+        assertThat(ticketSeenBy(scmC, t)).isNull();
+        ok(put("/api/tickets/" + t), plant, truckBody(ap, "DU-1", "2026-11-06"));
+        assertSees(scmC, t, cb, null);
+        // 换成没设默认上游的供货合同
+        ok(put("/api/tickets/" + t), plant, truckBody(ap2, "DU-1", "2026-11-06"));
+        assertSees(chain, t, ap2, null);
+        assertThat(ticketSeenBy(scmC, t)).isNull();
+        // A 手工关联时，B 的默认上游接着往上挂
+        ok(put("/api/tickets/" + t + "/source-contract"), chain, Map.of("sourceContractId", ba));
+        assertSees(scmC, t, cb, null);
+        ok(put("/api/tickets/" + t + "/source-contract"), scmB, java.util.Collections.singletonMap("sourceContractId", null));
+        ok(put("/api/tickets/" + t + "/source-contract"), chain, java.util.Collections.singletonMap("sourceContractId", null));
+        assertThat(ticketSeenBy(scmB, t)).isNull();
+        ok(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/tickets/" + in), plant, null);
+    }
+
+    @Test
+    @Order(32)
+    void 多级供应链_没分配到收购合同的操作员不能改掉已有关联() throws Exception {
+        long ap = signed(chain, plant, contractBody(plantId, 60, "2026-01-01", "2027-12-31"), null);
+        long ba = signed(chain, scmB, contractBody(scmBId, 58, "2026-01-01", "2027-12-31"), "BUYER");
+        long ba2 = signed(chain, scmB, contractBody(scmBId, 57, "2026-01-01", "2027-12-31"), "BUYER");
+        long uid = ok(post("/api/users"), chain, Map.of("username", "chain_op32", "password", "password123",
+                "displayName", "业务员", "role", "SUPERVISOR")).get("id").asLong();
+        String op = tokenOf("chain_op32", "password123");
+        ok(put("/api/contracts/" + ap + "/members"), chain, Map.of("userIds", List.of(uid)));
+        ok(put("/api/contracts/" + ba2 + "/members"), chain, Map.of("userIds", List.of(uid)));
+        ok(put("/api/contracts/" + ap + "/default-upstream"), chain, Map.of("contractId", ba));
+        long t = truck(ap, "SC-1", "2026-11-07");
+
+        JsonNode seen = ticketSeenBy(op, t);
+        assertThat(seen.get("sourceContractId").asLong()).isEqualTo(ba);
+        assertThat(seen.get("sourceContractNo").isNull()).isTrue();
+        assertThat(ok(get("/api/contracts/" + ap), op, null).at("/defaultUpstream/contractNo").isNull()).isTrue();
+        assertThat(call(put("/api/tickets/" + t + "/source-contract"), op, Map.of("sourceContractId", ba2), 400)
+                .get("message").asText()).contains("没有分配给你");
+        call(put("/api/contracts/" + ap + "/default-upstream"), op, Map.of("contractId", ba2), 400);
+        ok(put("/api/tickets/" + t + "/source-contract"), chain, Map.of("sourceContractId", ba2));
+        assertThat(ticketSeenBy(op, t).get("sourceContractNo").isNull()).isFalse();
+    }
+
+    Map<String, Object> contractBody(long other, int price, String from, String to) {
+        return Map.of("counterpartyTenantId", other, "name", "链路合同" + price, "wasteType", "造纸污泥",
+                "qualifiedPrice", price, "startDate", from, "endDate", to);
+    }
+
+    /** creator 发起、other 确认，返回合同 ID；mySide 只在双方都是供应链企业时传 */
+    long signed(String creator, String other, Map<String, Object> body, String mySide) throws Exception {
+        Map<String, Object> b = new java.util.HashMap<>(body);
+        if (mySide != null) {
+            b.put("mySide", mySide);
+        }
+        long id = ok(post("/api/contracts"), creator, b).get("id").asLong();
+        assertThat(ok(confirmContract(id), other, null).get("status").asText()).isEqualTo("ACTIVE");
+        return id;
+    }
+
+    /** 一车净重 30 吨 */
+    Map<String, Object> truckBody(long supplyId, String no, String day) {
+        return Map.of("ticketNo", no, "contractId", supplyId, "plateNo", "浙B10001", "grossWeight", 45,
+                "tareWeight", 15, "weighedAt", day + "T08:00:00");
+    }
+
+    long truck(long supplyId, String no, String day) throws Exception {
+        return ok(post("/api/tickets"), plant, truckBody(supplyId, no, day)).get("id").asLong();
+    }
+
+    long ticketId(String no) {
+        return jdbc.queryForObject("SELECT id FROM weighbridge_ticket WHERE ticket_no = ?", Long.class, no);
+    }
+
+    JsonNode ticketSeenBy(String token, long id) throws Exception {
+        for (JsonNode n : ok(get("/api/tickets").param("size", "200"), token, null).get("items")) {
+            if (n.get("id").asLong() == id) {
+                return n;
+            }
+        }
+        return null;
+    }
+
+    void assertSees(String token, long ticket, long contract, Long source) throws Exception {
+        JsonNode n = ticketSeenBy(token, ticket);
+        assertThat(n).isNotNull();
+        assertThat(n.get("contractId").asLong()).isEqualTo(contract);
+        assertThat(n.get("contractNo").asText()).isEqualTo(
+                jdbc.queryForObject("SELECT contract_no FROM contract WHERE id = ?", String.class, contract));
+        assertThat(n.get("sourceContractId").isNull() ? null : (Long) n.get("sourceContractId").asLong()).isEqualTo(source);
+    }
+
+    java.math.BigDecimal settle(long contractId, String token) throws Exception {
+        return ok(post("/api/settlements"), token, Map.of("contractId", contractId, "periodStart", "2026-11-01",
+                "periodEnd", "2026-11-30")).get("totalAmount").decimalValue();
     }
 
     String bindTicketFor(String code) throws Exception {

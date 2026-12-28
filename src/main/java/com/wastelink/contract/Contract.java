@@ -32,7 +32,7 @@ import java.util.Set;
 @Setter
 public class Contract extends BaseEntity {
     public enum Type {
-        PURCHASE("收购合同（供应端 → 供应链服务企业）"),
+        PURCHASE("收购合同（→ 供应链服务企业）"),
         SUPPLY("供货合同（→ 垃圾焚烧厂）");
         private final String label;
 
@@ -80,6 +80,8 @@ public class Contract extends BaseEntity {
     /** 条款版本：每次修改加 1，确认时核对 */
     private int termsVersion;
     private String remark;
+    /** 卖方指定的默认上游收购合同，新车次自动关联；只给卖方看 */
+    private Long defaultUpstreamId;
 
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @JoinColumn(name = "contract_id", nullable = false)

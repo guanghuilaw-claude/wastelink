@@ -16,6 +16,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.function.Function;
@@ -207,7 +208,7 @@ public class ReportService {
     }
 
     /**
-     * 可见：供货合同双方；以及通过地磅单关联到收购合同的双方（供应端需要看到检测依据）。
+     * 可见：供货合同双方；以及买卖链上各层收购合同的双方（上游按它结算，需要看到检测依据）。
      */
     private QualityReport loadVisible(Long id, Long myTenantId) {
         return visible(reports.findById(id), myTenantId);
@@ -224,14 +225,25 @@ public class ReportService {
         if (c.isParty(myTenantId) && scope.allows(c.getId())) {
             return r;
         }
-        List<Long> viaSource = jdbc.queryForList("""
-                SELECT sc.id FROM weighbridge_ticket t JOIN contract sc ON sc.id = t.source_contract_id
-                WHERE t.quality_report_id = ? AND (sc.seller_tenant_id = ? OR sc.buyer_tenant_id = ?)
-                """, Long.class, r.getId(), myTenantId, myTenantId);
-        if (viaSource.stream().noneMatch(scope::allows)) {
+        if (ticketsViaChain(r.getId()).isEmpty()) {
             throw BizException.notFound("检测报告");
         }
         return r;
+    }
+
+    /** 报告关联的磅单里，当前账号经自己那层收购合同能看到的 */
+    private Set<Long> ticketsViaChain(Long reportId) {
+        var scope = access.scope();
+        Set<Long> ids = new HashSet<>();
+        jdbc.query("""
+                SELECT l.ticket_id, l.contract_id FROM ticket_link l JOIN weighbridge_ticket t ON t.id = l.ticket_id
+                WHERE t.quality_report_id = ? AND (l.seller_tenant_id = ? OR l.buyer_tenant_id = ?)
+                """, rs -> {
+            if (scope.allows(rs.getLong(2))) {
+                ids.add(rs.getLong(1));
+            }
+        }, reportId, scope.tenantId(), scope.tenantId());
+        return ids;
     }
 
     private void ensureNotUsed(QualityReport r) {
@@ -246,13 +258,20 @@ public class ReportService {
 
     private ReportDtos.ReportView view(QualityReport r) {
         List<WeighbridgeTicket> linked = tickets.findByQualityReportId(r.getId());
+        // 上游企业只看得到自己那几车，也不给供货合同和上传方
+        boolean direct = access.canSee(contracts.findById(r.getContractId()).orElseThrow());
+        if (!direct) {
+            Set<Long> mine = ticketsViaChain(r.getId());
+            linked = linked.stream().filter(t -> mine.contains(t.getId())).toList();
+        }
         List<String> nos = linked.stream().map(WeighbridgeTicket::getTicketNo).toList();
         var settledBy = unsampled.byTicket(linked.stream().map(WeighbridgeTicket::getId).toList());
         List<ReportDtos.SettledTicket> settled = linked.stream()
                 .flatMap(t -> settledBy.getOrDefault(t.getId(), List.of()).stream()
                         .map(no -> new ReportDtos.SettledTicket(t.getTicketNo(), no)))
                 .toList();
-        return new ReportDtos.ReportView(r.getId(), r.getReportNo(), r.getContractId(), r.getUploadedByTenantId(),
+        return new ReportDtos.ReportView(r.getId(), r.getReportNo(),
+                direct ? r.getContractId() : null, direct ? r.getUploadedByTenantId() : null,
                 r.getLabName(), r.getSampledOn(), r.getReportedOn(), r.getCalorificValue(), r.getMoisture(),
                 r.getFileName(), r.getFilePath() != null, r.getStatus(), r.getStatus().label(), r.getConfirmedAt(),
                 r.getRemark(), nos, r.getRevision(), r.getCreatedAt(), settled);

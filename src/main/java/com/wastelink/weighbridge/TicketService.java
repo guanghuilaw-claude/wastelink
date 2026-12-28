@@ -23,6 +23,8 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,10 +45,14 @@ public class TicketService {
 
     private final ContractAccess access;
     private final UnsampledSettlements unsampled;
+    private final TicketLinkRepository links;
+    private final TicketChain chain;
 
     public TicketService(WeighbridgeTicketRepository tickets, ContractRepository contracts, VehicleRepository vehicles,
                          DriverRepository drivers, QualityReportRepository reports, JdbcTemplate jdbc,
-            ContractAccess access, UnsampledSettlements unsampled) {
+            ContractAccess access, UnsampledSettlements unsampled, TicketLinkRepository links, TicketChain chain) {
+        this.links = links;
+        this.chain = chain;
         this.access = access;
         this.unsampled = unsampled;
         this.tickets = tickets;
@@ -66,8 +72,10 @@ public class TicketService {
         }
         WeighbridgeTicket t = new WeighbridgeTicket();
         t.setIncineratorTenantId(myTenantId);
-        fill(t, req, loadSupplyContractAsBuyer(req.contractId(), myTenantId));
+        Contract supply = loadSupplyContractAsBuyer(req.contractId(), myTenantId);
+        fill(t, req, supply);
         tickets.save(t);
+        chain.applyDefaults(t, supply);
         return view(t);
     }
 
@@ -79,15 +87,15 @@ public class TicketService {
         if (!no.equals(t.getTicketNo()) && tickets.existsByIncineratorTenantIdAndTicketNo(myTenantId, no)) {
             throw BizException.conflict("磅单号 " + no + " 已存在");
         }
-        if (!req.contractId().equals(t.getContractId())) {
-            t.setSourceContractId(null);
+        boolean contractChanged = !req.contractId().equals(t.getContractId());
+        boolean dayChanged = !req.weighedAt().toLocalDate().equals(t.getWeighedAt().atZone(ZONE).toLocalDate());
+        if (contractChanged) {
             t.setQualityReportId(null);
         }
-        fill(t, req, loadSupplyContractAsBuyer(req.contractId(), myTenantId));
-        // 过磅日期改到收购合同有效期之外时，原关联不再成立
-        if (t.getSourceContractId() != null && !contracts.findById(t.getSourceContractId()).orElseThrow()
-                .coversDate(req.weighedAt().toLocalDate())) {
-            t.setSourceContractId(null);
+        Contract supply = loadSupplyContractAsBuyer(req.contractId(), myTenantId);
+        fill(t, req, supply);
+        if (contractChanged || dayChanged) {
+            chain.afterEdit(t, supply, contractChanged);
         }
         return view(t);
     }
@@ -100,35 +108,14 @@ public class TicketService {
     }
 
     /**
-     * 供应链服务企业把地磅单关联到自己的收购合同（供应端 → 本企业），用于和供应端结算。
+     * 供应链服务企业把自己卖出的这一车关联到买料的收购合同（上游 → 本企业），用于和上游结算。
      * 传 null 表示取消关联。
      */
     @Transactional
     public TicketDtos.TicketView setSourceContract(Long id, Long myTenantId, Long sourceContractId) {
-        WeighbridgeTicket t = tickets.findById(id).orElseThrow(() -> BizException.notFound("地磅单"));
-        Contract supply = contracts.findById(t.getContractId()).orElseThrow();
-        access.require(supply, "地磅单");
-        if (!myTenantId.equals(supply.getSellerTenantId())) {
-            throw BizException.forbidden("只有供货方可以关联收购合同");
-        }
-        if (t.getSourceContractId() != null && settledUnder(t.getId(), t.getSourceContractId())) {
-            throw BizException.badRequest("该地磅单已在收购合同下结算，不能更改关联");
-        }
-        if (sourceContractId != null) {
-            Contract src = contracts.findById(sourceContractId)
-                    .filter(c -> c.getType() == Contract.Type.PURCHASE && myTenantId.equals(c.getBuyerTenantId())
-                            && access.canSee(c))
-                    .orElseThrow(() -> BizException.notFound("收购合同"));
-            if (src.getStatus() != Contract.Status.ACTIVE) {
-                throw BizException.badRequest("收购合同未生效");
-            }
-            var day = t.getWeighedAt().atZone(ZONE).toLocalDate();
-            if (!src.coversDate(day)) {
-                throw BizException.badRequest("过磅日期 " + day + " 不在该收购合同有效期（"
-                        + src.getStartDate() + " 至 " + src.getEndDate() + "）内");
-            }
-        }
-        t.setSourceContractId(sourceContractId);
+        WeighbridgeTicket t = tickets.findForUpdate(id).orElseThrow(() -> BizException.notFound("地磅单"));
+        chain.setUpstream(t, myTenantId, sourceContractId);
+        links.flush();
         return view(t);
     }
 
@@ -138,20 +125,10 @@ public class TicketService {
         var scope = access.scope();
         Page<WeighbridgeTicket> p = tickets.searchVisible(myTenantId, scope.all(), scope.idsForQuery(), contractId, from, to, plate, hasReport,
                 PageRequest.of(page, Math.min(size, 200)));
-        Set<Long> cids = p.stream().map(WeighbridgeTicket::getContractId).collect(Collectors.toSet());
-        Map<Long, String> nos = contracts.findAllById(cids).stream()
-                .collect(Collectors.toMap(Contract::getId, Contract::getContractNo));
-        Set<Long> rids = p.stream().map(WeighbridgeTicket::getQualityReportId).filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        Map<Long, QualityReport> rs = reports.findAllById(rids).stream()
-                .collect(Collectors.toMap(QualityReport::getId, Function.identity()));
         // 合计按全部查询结果算，不能只加当前这一页
-        Map<Long, List<String>> settled = unsampled.byTicket(p.stream().map(WeighbridgeTicket::getId).toList());
         BigDecimal netWeight = tickets.sumVisible(myTenantId, scope.all(), scope.idsForQuery(), contractId, from, to,
                 plate, hasReport);
-        return new TicketDtos.TicketPage(p.getContent().stream()
-                .map(t -> view(t, nos.get(t.getContractId()), rs.get(t.getQualityReportId()),
-                        settled.getOrDefault(t.getId(), List.of()))).toList(),
+        return new TicketDtos.TicketPage(views(p.getContent()),
                 p.getTotalElements(), p.getNumber(), p.getSize(), netWeight);
     }
 
@@ -198,7 +175,7 @@ public class TicketService {
     }
 
     private WeighbridgeTicket loadOwned(Long id, Long myTenantId) {
-        return tickets.findById(id).filter(t -> myTenantId.equals(t.getIncineratorTenantId())
+        return tickets.findForUpdate(id).filter(t -> myTenantId.equals(t.getIncineratorTenantId())
                         && access.scope().allows(t.getContractId()))
                 .orElseThrow(() -> BizException.notFound("地磅单"));
     }
@@ -212,25 +189,48 @@ public class TicketService {
         }
     }
 
-    private boolean settledUnder(Long ticketId, Long contractId) {
-        Integer n = jdbc.queryForObject(
-                "SELECT count(*) FROM settlement_item WHERE ticket_id = ? AND contract_id = ? AND active",
-                Integer.class, ticketId, contractId);
-        return n != null && n > 0;
+    private TicketDtos.TicketView view(WeighbridgeTicket t) {
+        return views(List.of(t)).get(0);
     }
 
-    TicketDtos.TicketView view(WeighbridgeTicket t) {
-        String no = contracts.findById(t.getContractId()).map(Contract::getContractNo).orElse(null);
-        QualityReport r = t.getQualityReportId() == null ? null : reports.findById(t.getQualityReportId()).orElse(null);
-        return view(t, no, r, unsampled.byTicket(List.of(t.getId())).getOrDefault(t.getId(), List.of()));
-    }
-
-    static TicketDtos.TicketView view(WeighbridgeTicket t, String contractNo, QualityReport r,
-                                      List<String> unsampledSettlementNos) {
-        return new TicketDtos.TicketView(t.getId(), t.getTicketNo(), t.getContractId(), contractNo,
-                t.getSourceContractId(), t.getPlateNo(), t.getDriverName(), t.getVehicleId(), t.getDriverId(),
-                t.getGrossWeight(), t.getTareWeight(), t.getNetWeight(), t.getWeighedAt(), t.getQualityReportId(),
-                r == null ? null : r.getCalorificValue(), r == null ? null : r.getMoisture(),
-                r == null ? null : r.getStatus().label(), t.getRemark(), unsampledSettlementNos);
+    /** 按当前账号的视角输出：每家只看到自己这一层的合同 */
+    private List<TicketDtos.TicketView> views(List<WeighbridgeTicket> ts) {
+        var scope = access.scope();
+        Long me = scope.tenantId();
+        List<Long> ids = ts.stream().map(WeighbridgeTicket::getId).toList();
+        Map<Long, Long> saleOf = new HashMap<>();
+        Map<Long, Long> sourceOf = new HashMap<>();
+        for (TicketLink l : links.findByTicketIdIn(ids)) {
+            if (me.equals(l.getSellerTenantId())) {
+                saleOf.put(l.getTicketId(), l.getContractId());
+            } else if (me.equals(l.getBuyerTenantId())) {
+                sourceOf.put(l.getTicketId(), l.getContractId());
+            }
+        }
+        Set<Long> cids = new HashSet<>(saleOf.values());
+        cids.addAll(sourceOf.values());
+        ts.forEach(t -> cids.add(t.getContractId()));
+        Map<Long, Contract> cs = contracts.findAllById(cids).stream()
+                .collect(Collectors.toMap(Contract::getId, Function.identity()));
+        Map<Long, QualityReport> rs = reports.findAllById(ts.stream().map(WeighbridgeTicket::getQualityReportId)
+                        .filter(Objects::nonNull).collect(Collectors.toSet())).stream()
+                .collect(Collectors.toMap(QualityReport::getId, Function.identity()));
+        Map<Long, List<String>> settled = unsampled.byTicket(ids);
+        return ts.stream().map(t -> {
+            Contract sale = cs.get(cs.get(t.getContractId()).isParty(me) ? t.getContractId() : saleOf.get(t.getId()));
+            if (sale != null && !scope.allows(sale.getId())) {
+                sale = null;
+            }
+            Long sourceId = sourceOf.get(t.getId());
+            QualityReport r = rs.get(t.getQualityReportId());
+            return new TicketDtos.TicketView(t.getId(), t.getTicketNo(),
+                    sale == null ? null : sale.getId(), sale == null ? null : sale.getContractNo(),
+                    sourceId, sourceId == null || !scope.allows(sourceId) ? null : cs.get(sourceId).getContractNo(),
+                    t.getPlateNo(), t.getDriverName(), t.getVehicleId(), t.getDriverId(),
+                    t.getGrossWeight(), t.getTareWeight(), t.getNetWeight(), t.getWeighedAt(), t.getQualityReportId(),
+                    r == null ? null : r.getCalorificValue(), r == null ? null : r.getMoisture(),
+                    r == null ? null : r.getStatus().label(), t.getRemark(),
+                    settled.getOrDefault(t.getId(), List.of()));
+        }).toList();
     }
 }

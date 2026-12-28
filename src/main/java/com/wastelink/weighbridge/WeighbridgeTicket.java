@@ -16,10 +16,8 @@ import java.time.Instant;
 @Setter
 public class WeighbridgeTicket extends BaseEntity {
     private String ticketNo;
-    /** 供货合同（供应链服务企业 → 焚烧厂） */
+    /** 供货合同（→ 焚烧厂）；往上各层的收购合同见 {@link TicketLink} */
     private Long contractId;
-    /** 对应的收购合同（供应端 → 供应链服务企业），由供应链服务企业关联 */
-    private Long sourceContractId;
     private Long incineratorTenantId;
     private String plateNo;
     private String driverName;

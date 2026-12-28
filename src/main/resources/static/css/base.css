@@ -86,6 +86,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: 0 0 0 3px
 input:disabled, select:disabled { color: var(--label-2); background: var(--fill); }
 input[type=checkbox], input[type=radio] { width: auto; min-height: 0; accent-color: var(--accent); box-shadow: none; }
 label { display: block; margin-bottom: 14px; }
+label[hidden] { display: none; }
 label > span { display: block; margin-bottom: 5px; color: var(--label-2); font-size: 12px; font-weight: 500; }
 
 /* ---------- 按钮 ---------- */

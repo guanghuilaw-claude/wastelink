@@ -2,6 +2,7 @@ package com.wastelink.contract;
 
 import com.wastelink.common.ApiResponse;
 import com.wastelink.common.PageResult;
+import com.wastelink.common.TenantType;
 import com.wastelink.common.UserRole;
 import com.wastelink.security.SecurityUtils;
 import jakarta.validation.Valid;
@@ -72,7 +73,15 @@ public class ContractController {
         return ApiResponse.ok(service.setFleet(id, SecurityUtils.tenantId(), req));
     }
 
-    /** 新建、修改、确认合同限负责人和主管 */
+    /** 卖方指定默认上游合同，新车次自动关联 */
+    @PutMapping("/{id}/default-upstream")
+    public ApiResponse<ContractDtos.ContractView> setDefaultUpstream(@PathVariable Long id,
+                                                                     @RequestBody ContractDtos.DefaultUpstreamRequest req) {
+        SecurityUtils.requireTenantType(TenantType.SUPPLY_CHAIN);
+        requireManager();
+        return ApiResponse.ok(service.setDefaultUpstream(id, SecurityUtils.tenantId(), req.contractId()));
+    }
+
     /** 本企业哪些主管、操作员负责这份合同（负责人操作） */
     @GetMapping("/{id}/members")
     public ApiResponse<java.util.List<ContractDtos.Member>> members(@PathVariable Long id) {
@@ -87,6 +96,7 @@ public class ContractController {
         return ApiResponse.ok(service.setMembers(id, SecurityUtils.tenantId(), req.userIds()));
     }
 
+    /** 新建、修改、确认合同限负责人和主管 */
     private static void requireManager() {
         SecurityUtils.requireRole(UserRole.OWNER, UserRole.SUPERVISOR);
     }

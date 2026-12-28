@@ -72,6 +72,9 @@ public class ContractService {
 
     @Transactional
     public ContractDtos.ContractView create(Long myTenantId, ContractDtos.CreateRequest req) {
+        if (myTenantId.equals(req.counterpartyTenantId())) {
+            throw BizException.badRequest("不能和本企业签合同");
+        }
         Tenant me = tenants.findById(myTenantId).orElseThrow();
         Tenant other = tenants.findById(req.counterpartyTenantId())
                 .filter(t -> t.getStatus() == Tenant.Status.ACTIVE)
@@ -79,7 +82,7 @@ public class ContractService {
         checkDates(req.startDate(), req.endDate());
 
         Contract c = new Contract();
-        Contract.Type type = resolveParties(c, me, other);
+        Contract.Type type = resolveParties(c, me, other, req.mySide());
         c.setType(type);
         c.setContractNo(NoGenerator.next("HT"));
         c.setName(req.name().trim());
@@ -153,6 +156,45 @@ public class ContractService {
         return view(c, myTenantId);
     }
 
+    /** 卖方给自己的卖料合同指定默认上游收购合同；只影响之后的新车次 */
+    @Transactional
+    public ContractDtos.ContractView setDefaultUpstream(Long id, Long myTenantId, Long upstreamId) {
+        Contract c = loadForUpdate(id, myTenantId);
+        if (!myTenantId.equals(c.getSellerTenantId())) {
+            throw BizException.badRequest("只有卖料的合同可以设置默认上游");
+        }
+        if (c.getDefaultUpstreamId() != null && !access.scope().allows(c.getDefaultUpstreamId())) {
+            throw BizException.badRequest("现在的默认上游合同没有分配给你，请由负责人修改");
+        }
+        if (upstreamId != null) {
+            Contract up = contracts.findById(upstreamId)
+                    .filter(x -> x.getType() == Contract.Type.PURCHASE && myTenantId.equals(x.getBuyerTenantId())
+                            && access.canSee(x))
+                    .orElseThrow(() -> BizException.notFound("收购合同"));
+            if (up.getStatus() != Contract.Status.ACTIVE) {
+                throw BizException.badRequest("收购合同未生效");
+            }
+            if (up.getSellerTenantId().equals(c.getBuyerTenantId())) {
+                throw BizException.badRequest("不能向同一家买进又卖回给它");
+            }
+        }
+        c.setDefaultUpstreamId(upstreamId);
+        return view(c, myTenantId);
+    }
+
+    private ContractDtos.DefaultUpstream defaultUpstream(Contract c, Long me) {
+        Long id = c.getDefaultUpstreamId();
+        if (id == null || !me.equals(c.getSellerTenantId())) {
+            return null;
+        }
+        if (!access.scope().allows(id)) {
+            return new ContractDtos.DefaultUpstream(id, null, null, null, null);
+        }
+        Contract up = contracts.findById(id).orElseThrow();
+        return new ContractDtos.DefaultUpstream(id, up.getContractNo(), up.getName(),
+                tenants.findById(up.getSellerTenantId()).map(Tenant::getName).orElse(null), up.getStatus().label());
+    }
+
     /** 设置本企业投入该合同的车辆和司机；对方企业的车辆司机不受影响。 */
     @Transactional
     public ContractDtos.ContractView setFleet(Long id, Long myTenantId, ContractDtos.FleetRequest req) {
@@ -192,7 +234,7 @@ public class ContractService {
         return PageResult.of(p, c -> new ContractDtos.ContractSummary(c.getId(), c.getContractNo(), c.getName(),
                 c.getType(), c.getType().label(), c.getWasteType(), c.getStartDate(), c.getEndDate(), c.getStatus(),
                 c.getStatus().label(), names.get(c.getSellerTenantId()), names.get(c.getBuyerTenantId()),
-                awaitingMe(c, myTenantId)));
+                myTenantId.equals(c.getSellerTenantId()) ? "SELLER" : "BUYER", awaitingMe(c, myTenantId)));
     }
 
     @Transactional(readOnly = true)
@@ -201,9 +243,10 @@ public class ContractService {
     }
 
     /**
-     * 合同组合：供应端 ↔ 供应链服务企业（收购）；供应链服务企业或供应端 ↔ 垃圾焚烧厂（供货）。
+     * 合同组合：供应端 ↔ 供应链服务企业、供应链服务企业之间（收购）；供应链服务企业或供应端 ↔ 垃圾焚烧厂（供货）。
      */
-    private static Contract.Type resolveParties(Contract c, Tenant me, Tenant other) {
+    private static Contract.Type resolveParties(Contract c, Tenant me, Tenant other,
+                                                ContractDtos.Side mySide) {
         TenantType a = me.getType();
         TenantType b = other.getType();
         if (a == TenantType.SUPPLIER && b == TenantType.SUPPLY_CHAIN) {
@@ -214,6 +257,15 @@ public class ContractService {
         if (a == TenantType.SUPPLY_CHAIN && b == TenantType.SUPPLIER) {
             c.setSellerTenantId(other.getId());
             c.setBuyerTenantId(me.getId());
+            return Contract.Type.PURCHASE;
+        }
+        if (a == TenantType.SUPPLY_CHAIN && b == TenantType.SUPPLY_CHAIN) {
+            if (mySide == null) {
+                throw BizException.badRequest("双方都是供应链服务企业，请选择本企业是买料还是卖料");
+            }
+            boolean selling = mySide == ContractDtos.Side.SELLER;
+            c.setSellerTenantId(selling ? me.getId() : other.getId());
+            c.setBuyerTenantId(selling ? other.getId() : me.getId());
             return Contract.Type.PURCHASE;
         }
         // 供货：供应链服务企业或供应端（直签，需求 19）→ 垃圾焚烧厂
@@ -321,6 +373,7 @@ public class ContractService {
                 c.getType().label(), c.getWasteType(), c.getStartDate(), c.getEndDate(), c.getStatus(),
                 c.getStatus().label(), seller, buyer, me.equals(c.getSellerTenantId()) ? "SELLER" : "BUYER",
                 awaitingMe(c, me), r.tiers(), r.moistureThreshold(), r.moistureDeductionRate(),
-                r.moistureRejectThreshold(), c.getQualifiedPrice(), c.getTermsVersion(), vs, ds, assigneeNames(c.getId(), me), c.getRemark(), c.getCreatedAt(), c.getUpdatedAt());
+                r.moistureRejectThreshold(), c.getQualifiedPrice(), c.getTermsVersion(), vs, ds, assigneeNames(c.getId(), me), c.getRemark(),
+                defaultUpstream(c, me), c.getCreatedAt(), c.getUpdatedAt());
     }
 }
